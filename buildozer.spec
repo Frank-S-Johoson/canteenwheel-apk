@@ -33,6 +33,9 @@ orientation = portrait
 android.api = 33
 android.minapi = 21
 android.ndk = 25b
+# 固定 BUILD-TOOLS 为稳定版：默认会去装尚不存在的 38.0.0rc2 预览包，
+# 导致 aidl 缺失、构建在 SDK 阶段直接失败。33.0.2 与 API 33 配套。
+android.build_tools_version = 33.0.2
 # 自动接受 Android SDK 许可，避免云端构建卡在交互式确认
 android.accept_sdk_license = True
 
