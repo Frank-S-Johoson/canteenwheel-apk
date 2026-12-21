@@ -67,6 +67,7 @@ class MainScreen(FloatLayout):
     status = StringProperty("准备就绪 · 点击抽取按钮开始")
     mode_label = StringProperty(MODE_LABELS[MODE_RANDOM])
     result_text = StringProperty("？")
+    fav_button_text = StringProperty("收藏/取消当前窗口")
     canteen_filter = StringProperty("")
     dish_names = ListProperty([])
     favorite_windows = ListProperty([])
@@ -101,6 +102,7 @@ class MainScreen(FloatLayout):
         self._fav_popup = None
 
         self._refresh_favorite_list()
+        self._update_fav_button_text()
         self._bind_current_window()
         Clock.schedule_once(lambda dt: self._show_next_tip(), 0)
         self._tip_timer = Clock.schedule_interval(lambda dt: self._show_next_tip(), 6)
@@ -123,6 +125,7 @@ class MainScreen(FloatLayout):
     def _on_draw_done(self, window):
         self.current_window = window
         self.result_text = window.label()
+        self._update_fav_button_text()
         self.dish_names = [d.name for d in window.note_dishes]
         self.status = "抽取完成 · 可在右侧备注菜品或写便签"
         self._bind_current_window()
@@ -164,6 +167,7 @@ class MainScreen(FloatLayout):
         w.is_favorite = not w.is_favorite
         self.status = "已收藏窗口" if w.is_favorite else "已取消收藏"
         self._refresh_favorite_list()
+        self._update_fav_button_text()
         self.save_state()
 
     def open_favorites(self):
@@ -177,6 +181,7 @@ class MainScreen(FloatLayout):
 
     def _close_favorites(self):
         self._refresh_favorite_list()
+        self._update_fav_button_text()
         if self._fav_popup:
             self._fav_popup.dismiss()
         self._fav_popup = None
@@ -185,6 +190,14 @@ class MainScreen(FloatLayout):
         self.favorite_windows = [
             w.label() for w in all_windows(self.canteens) if w.is_favorite
         ]
+
+    def _update_fav_button_text(self):
+        """按钮文案随当前窗口收藏状态变化：初始为通用文案，抽取后二选一。"""
+        w = self.current_window
+        if w is None:
+            self.fav_button_text = "收藏/取消当前窗口"
+        else:
+            self.fav_button_text = "取消当前窗口" if w.is_favorite else "收藏当前窗口"
 
     # ------------------------------------------------------------------
     # 菜品
@@ -228,6 +241,7 @@ class MainScreen(FloatLayout):
         self.canteen_filter = self.drawer.canteen_filter
         self._apply_mode_label()
         self._refresh_favorite_list()
+        self._update_fav_button_text()
         self.status = "已从本地加载状态"
 
     def _show_next_tip(self):

@@ -119,6 +119,7 @@ class FavoriteEditor(BoxLayout):
 
     def _sync(self):
         self.screen._refresh_favorite_list()
+        self.screen._update_fav_button_text()
         self.screen.save_state()
 
     def _remove_one(self, window_obj, row):
