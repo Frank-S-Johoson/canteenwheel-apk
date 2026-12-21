@@ -1,8 +1,9 @@
-# GitHub Actions —— 云端自动打包 Android APK
+# GitHub Actions —— 云端自动打包 Android APK，并发布为公开可下载的 Release
 # 使用方法：把本项目整个 CanteenWheel 目录上传到 GitHub 仓库后，
-#          进入 Actions 标签页手动触发（workflow_dispatch），或在 main/master 分支 push 自动触发。
-# 构建完成后：进入本次运行页面 → Artifacts → 下载 canteenwheel-apk（zip），
-#            解压得到 .apk，传到手机安装即可（需允许安装未知来源应用）。
+#          进入 Actions 标签页手动触发（workflow_dispatch），或推送到 main/master 自动触发。
+# 构建完成后：
+#   1) Artifacts 里有 canteenwheel-apk（zip，需登录下载）；
+#   2) 同时自动创建一个 Release，APK 作为附件公开下载（无需登录，可直接下载到手机）。
 
 name: Build Android APK
 
@@ -10,6 +11,10 @@ on:
   workflow_dispatch:          # 允许在 Actions 页面点按钮手动触发
   push:
     branches: [main, master]  # 推送代码到主分支自动触发
+
+# 允许 GITHUB_TOKEN 创建 Release（上传 APK 附件）
+permissions:
+  contents: write
 
 jobs:
   build-android:
@@ -29,10 +34,28 @@ jobs:
           command: buildozer android debug
           buildozer_version: stable
 
-      # ③ 把生成的 APK 作为构建产物上传，供网页下载
+      # ③ 把生成的 APK 作为构建产物上传，供网页下载（需登录）
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: canteenwheel-apk
           path: ${{ steps.buildozer.outputs.filename }}
           if-no-files-found: error
+
+      # ④ 发布为公开 Release，APK 作为附件（无需登录即可下载到手机）
+      - name: Publish APK to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: 食堂吃什么·塔罗转盘 v1.0.0（安卓 APK）
+          body: |
+            ## 食堂吃什么 · 塔罗转盘（人工智能导论大作业）
+            西电红蓝主题 · iOS 毛玻璃仿真 · 塔罗牌团展动画 · 完全离线
+
+            ### 安装
+            下载下方 `.apk` 传到安卓手机，允许「安装未知来源应用」后安装。
+            首次启动无需联网、无需填任何数据，菜品在使用时自行输入。
+          files: ${{ steps.buildozer.outputs.filename }}
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
