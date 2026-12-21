@@ -14,7 +14,7 @@ source.exclude_exts = spec
 # 如需把 assets 整个目录打进包，确认上面的扩展名已覆盖字体/图片
 
 # 版本
-version = 1.0.5
+version = 1.0.6
 
 # Python / Kivy 依赖（离线打包全部本地计算，无网络库）
 # 注意：不要写 "android"！p4a 没有名为 android 的 recipe。

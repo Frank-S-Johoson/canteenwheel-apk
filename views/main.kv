@@ -1,7 +1,13 @@
 # -*- coding: utf-8 -*-
 # main.kv —— 手机自适应布局
-# 根为 FloatLayout：背景图不参与布局，内容 BoxLayout 才是真正的页面结构。
-# 所有默认图片统一用 fit_mode: 'cover' 做等比缩放 + 居中裁剪，不变形不留白。
+#
+# 布局要点（v1.0.6 修复）：
+#   * 根为 FloatLayout：背景图不参与布局，内容 BoxLayout 才是真正的页面结构。
+#   * FloatLayout 内的子控件一律用 pos_hint 相对定位；绝不能写 pos: (0, 0)，
+#     那是绝对窗口坐标，会把右侧面板/牌阵全甩到屏幕左下角。
+#   * 右侧功能面板放进 ScrollView，内部文本按 texture_size 自适应高度，
+#     内容超出视口时才能正常上下滑动。
+#   * 所有默认图片统一 fit_mode: 'cover' 等比缩放 + 居中裁剪。
 
 <Root>:
     orientation: 'vertical'
@@ -16,20 +22,20 @@
             pos: self.pos
             size: self.size
 
-    # 主页壁纸：默认图 1，用户可在"换背景"里替换
+    # 主页壁纸：默认图 1，定死不可更换
     Image:
         id: bg
         source: root.wallpaper_source
         fit_mode: 'cover'
         size_hint: (1, 1)
-        pos: (0, 0)
+        pos_hint: {'x': 0, 'y': 0}
         opacity: 0.95 if self.source else 0.0
 
     BoxLayout:
         id: content
         orientation: 'vertical'
         size_hint: (1, 1)
-        pos: (0, 0)
+        pos_hint: {'x': 0, 'y': 0}
 
         # ===== 顶部状态栏 =====
         BoxLayout:
@@ -61,13 +67,14 @@
             # ---------- 左：左上角框定的牌阵 + 圆角方格抽取键 ----------
             BoxLayout:
                 orientation: 'vertical'
-                size_hint: (0.52, 1)
+                size_hint: (0.46, 1)
                 spacing: dp(6)
 
-                # 牌框：固定在左上角的一块区域，牌只在框内拖动且松手自动复位
+                # 牌框：固定高度的左上角一块区域，牌只在框内拖动且松手自动复位
                 FloatLayout:
                     id: card_frame
-                    size_hint: (1, 0.56)
+                    size_hint: (1, None)
+                    height: dp(280)
                     canvas.before:
                         Color:
                             rgba: (1, 1, 1, 0.16)
@@ -83,7 +90,7 @@
                     TarotStage:
                         id: tarot_stage
                         size_hint: (1, 1)
-                        pos: (0, 0)
+                        pos_hint: {'x': 0, 'y': 0}
 
                 # 抽取键：圆角方格（正方形 + 圆角），居中放置
                 AnchorLayout:
@@ -120,24 +127,31 @@
                     size_hint: (1, None)
                     height: dp(32)
                     halign: 'center'
+                    text_size: self.width, None
+                    valign: 'middle'
 
                 Widget:
                     size_hint: (1, 1)
 
             # ---------- 右：侧边栏（图 3 背景）+ 毛玻璃功能面板 ----------
             FloatLayout:
-                size_hint: (0.48, 1)
+                size_hint: (0.54, 1)
                 Image:
                     id: side_bg
                     source: root.side_bg_source
                     fit_mode: 'cover'
                     size_hint: (1, 1)
-                    pos: (0, 0)
+                    pos_hint: {'x': 0, 'y': 0}
                     opacity: 1 if self.source else 0
                 ScrollView:
+                    id: side_scroll
                     size_hint: (1, 1)
-                    pos: (0, 0)
-                    bar_width: dp(4)
+                    pos_hint: {'x': 0, 'y': 0}
+                    do_scroll_y: True
+                    do_scroll_x: False
+                    scroll_type: ['bars', 'content']
+                    bar_width: dp(5)
+                    bar_margin: dp(2)
                     GlassPanel:
                         id: side_panel
                         orientation: 'vertical'
@@ -191,8 +205,9 @@
                             id: fav_label
                             text: '\n'.join(root.favorite_windows) if root.favorite_windows else '（暂无）'
                             size_hint_y: None
-                            height: max(dp(44), dp(20) * len(root.favorite_windows))
+                            height: max(dp(40), self.texture_size[1] + dp(8))
                             font_size: sp(12)
+                            color: (0.15, 0.18, 0.22, 1)
                             text_size: self.width, None
                             valign: 'top'
 
@@ -207,8 +222,9 @@
                             id: dish_label
                             text: '\n'.join('• ' + d for d in root.dish_names) if root.dish_names else '（暂无）'
                             size_hint_y: None
-                            height: max(dp(44), dp(20) * len(root.dish_names))
+                            height: max(dp(40), self.texture_size[1] + dp(8))
                             font_size: sp(12)
+                            color: (0.15, 0.18, 0.22, 1)
                             text_size: self.width, None
                             valign: 'top'
 
@@ -266,12 +282,12 @@
                     source: root.tip_bg_source
                     fit_mode: 'cover'
                     size_hint: (1, 1)
-                    pos: (0, 0)
+                    pos_hint: {'x': 0, 'y': 0}
                     opacity: 0.9 if self.source else 0
                 GlassPanel:
                     orientation: 'vertical'
                     size_hint: (1, 1)
-                    pos: (0, 0)
+                    pos_hint: {'x': 0, 'y': 0}
                     fill_color: (1, 1, 1, 0.55)
                     padding: [dp(10), dp(8)]
                     Label:
@@ -281,11 +297,18 @@
                         font_size: sp(13)
                         bold: True
                         color: (0, 65/255.0, 130/255.0, 1)
-                    Label:
-                        id: tip_label
-                        text: root.tip_text
-                        font_size: sp(13)
-                        color: (0.11, 0.13, 0.16, 1)
-                        text_size: self.width, None
-                        valign: 'middle'
-                        halign: 'left'
+                    ScrollView:
+                        size_hint: (1, 1)
+                        do_scroll_x: False
+                        scroll_type: ['bars', 'content']
+                        bar_width: dp(3)
+                        Label:
+                            id: tip_label
+                            text: root.tip_text
+                            font_size: sp(13)
+                            color: (0.11, 0.13, 0.16, 1)
+                            size_hint_y: None
+                            height: max(dp(96), self.texture_size[1] + dp(8))
+                            text_size: self.width, None
+                            valign: 'middle'
+                            halign: 'left'

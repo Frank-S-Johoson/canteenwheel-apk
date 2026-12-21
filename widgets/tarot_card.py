@@ -112,7 +112,7 @@ class CardBack(Scatter):
     def __init__(self, **kwargs):
         super().__init__(
             do_rotation=False, do_scale=False, do_translation=False,
-            auto_bring_to_front=False, **kwargs
+            auto_bring_to_front=False, size_hint=(None, None), **kwargs
         )
         tex = card_texture()
         with self.canvas.before:
@@ -147,6 +147,18 @@ class CardBack(Scatter):
         self._border.rectangle = (0, 0, w, h)
         self._inner.rectangle = (pad, pad, w - 2 * pad, h - 2 * pad)
 
+    # 牌本身不消费触摸：交给 TarotStage 统一处理框内拖动与自动复位。
+    # Scatter 默认会 grab touch，若不屏蔽，舞台的 on_touch_down 会被 super()
+    # 提前返回 True，导致真实手指拖拽完全无反应。
+    def on_touch_down(self, touch):
+        return False
+
+    def on_touch_move(self, touch):
+        return False
+
+    def on_touch_up(self, touch):
+        return False
+
 
 class TarotCard(Scatter):
     """牌面：米白纸面 + 同源淡格纹底纹，信息按纵向分区排布，互不重叠。"""
@@ -161,7 +173,7 @@ class TarotCard(Scatter):
                  rank="A", suit=None, **kwargs):
         super().__init__(
             do_rotation=False, do_scale=False, do_translation=False,
-            auto_bring_to_front=False, **kwargs
+            auto_bring_to_front=False, size_hint=(None, None), **kwargs
         )
         self.cafeteria = cafeteria
         self.floor_text = floor_text
@@ -249,6 +261,15 @@ class TarotCard(Scatter):
             widget.size = (w - 2 * side, h * h_frac)
             widget.text_size = widget.size
 
+    def on_touch_down(self, touch):
+        return False
+
+    def on_touch_move(self, touch):
+        return False
+
+    def on_touch_up(self, touch):
+        return False
+
 
 class TarotStage(FloatLayout):
     """
@@ -291,7 +312,7 @@ class TarotStage(FloatLayout):
             card.center_x = hx + self.drag_x
             card.center_y = hy + self.drag_y
             # 轻微跟随倾斜，给出"拿在手里"的力量感
-            card.rotation = rot + self.drag_x * 0.012
+            card.rotation = rot + self.drag_x * 0.06
 
     def on_touch_down(self, touch):
         if super().on_touch_down(touch):
@@ -304,7 +325,9 @@ class TarotStage(FloatLayout):
         return True
 
     def on_touch_move(self, touch):
-        if touch.grab_current is not self or self._animating:
+        # 不用 touch.grab_current is self：Kivy 把 grab 的控件存成 weakref.proxy，
+        # 与真对象 is 比较恒为 False，真机上会导致拖拽完全无反应。
+        if touch is not self._active_touch or self._animating:
             return super().on_touch_move(touch)
         sx, sy = self._touch_start
         # 限制在框内的小幅位移，牌不会越出左上角框定区域
@@ -314,7 +337,7 @@ class TarotStage(FloatLayout):
         return True
 
     def on_touch_up(self, touch):
-        if touch.grab_current is self:
+        if touch is self._active_touch:
             touch.ungrab(self)
             self._active_touch = None
             self._touch_start = None
@@ -327,7 +350,7 @@ class TarotStage(FloatLayout):
     # ---------- 基础布局 ----------
     def _card_size(self):
         """固定宽高比，同时受舞台宽与高约束，避免细长条或溢出。"""
-        w = min(self.width * 0.46, self.height * 0.36)
+        w = min(self.width * 0.48, self.height * 0.38)
         w = max(w, dp(40))
         return (w, w / CARD_RATIO)
 
