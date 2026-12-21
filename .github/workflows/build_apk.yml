@@ -1,5 +1,5 @@
 # GitHub Actions —— 云端自动打包 Android APK，并发布为公开可下载的 Release
-# 采用官方标准做法：直接在 ubuntu-latest 安装 buildozer（不依赖第三方 Docker action，更稳定）
+# 直接在 ubuntu-22.04 安装 buildozer（不依赖第三方 Docker action，更稳定可控）
 # 触发：push 到 main/master 自动触发，或在 Actions 页面手动 Run workflow
 # 完成后：APK 挂到 Release（公开可下载） + Artifacts（需登录下载）
 
@@ -16,55 +16,73 @@ permissions:
 jobs:
   build-android:
     name: Build for Android
-    runs-on: ubuntu-22.04   # 22.04 对 p4a/python3.10 兼容性最稳
+    runs-on: ubuntu-22.04
 
     steps:
       # ① 拉取代码
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # ② 安装系统依赖（Buildozer / python-for-android 官方要求）
+      # ② 明确 Python 3.11（Kivy / p4a 稳定支持，避免版本漂移）
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # ③ 安装系统依赖（Buildozer / python-for-android 官方要求）
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            git zip unzip openjdk-17-jdk python3-pip python3-venv \
-            autoconf automake libtool pkg-config zlib1g-dev \
-            libncurses5-dev libncursesw5-dev libtinfo6 cmake \
-            libffi-dev libssl-dev build-essential ccache patchelf
+            git zip unzip openjdk-17-jdk autoconf automake libtool \
+            pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev \
+            libtinfo6 cmake libffi-dev libssl-dev build-essential \
+            ccache patchelf
 
-      # ③ 安装 Python 构建工具（Cython 必须 <3，p4a 才兼容）
+      # ④ 安装构建工具（Cython 必须 <3，p4a 才兼容）
       - name: Install buildozer and Cython
         run: |
-          python3 -m pip install --upgrade pip setuptools wheel
-          python3 -m pip install "cython<3" buildozer
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install "cython<3" buildozer
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          buildozer version
+          python -m buildozer --version || buildozer version
 
-      # ④ 缓存 SDK/NDK（可选，加速二次构建）
+      # ⑤ 缓存 SDK/NDK（加速二次构建）
       - name: Cache Buildozer global dir
         uses: actions/cache@v4
         with:
           path: .buildozer_global
           key: buildozer-global-${{ hashFiles('buildozer.spec') }}
 
-      # ⑤ 自动接受 Android SDK 许可（避免交互式等待卡死）
-      - name: Accept Android SDK licenses
-        run: |
-          sed -i 's/^#\?android.accept_sdk_license.*/android.accept_sdk_license = True/' buildozer.spec
-          grep -n 'accept_sdk_license' buildozer.spec || echo 'android.accept_sdk_license = True' >> buildozer.spec
-
-      # ⑥ 执行打包
+      # ⑥ 执行打包（日志落盘，失败时输出关键错误行便于诊断）
       - name: Build APK with Buildozer
         id: buildozer
         run: |
           touch main.py
-          buildozer -v android debug
+          set -o pipefail
+          python -m buildozer -v android debug 2>&1 | tee buildozer_full.log
+          RC=${PIPESTATUS[0]}
+          if [ "$RC" -ne 0 ]; then
+            echo "::group::构建失败日志尾部"
+            tail -n 150 buildozer_full.log
+            echo "::endgroup::"
+            echo "::error::Buildozer 构建失败，退出码 $RC，详见上方日志"
+            exit "$RC"
+          fi
           APK=$(find bin -maxdepth 1 -name '*.apk' | head -n1)
           echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
           echo "Built: $APK"
 
-      # ⑦ 上传 artifact（需登录下载）
+      # ⑦ 无论成败都上传完整构建日志（便于失败时精确定位根因）
+      - name: Upload build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buildozer-log
+          path: buildozer_full.log
+          if-no-files-found: ignore
+
+      # ⑧ 上传 APK artifact（需登录下载）
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -72,7 +90,7 @@ jobs:
           path: bin/*.apk
           if-no-files-found: error
 
-      # ⑧ 发布为公开 Release，APK 作为附件（可直接下载到手机）
+      # ⑨ 发布为公开 Release，APK 作为附件（无需登录即可下载到手机）
       - name: Publish APK to Release
         uses: softprops/action-gh-release@v2
         with:

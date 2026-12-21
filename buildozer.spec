@@ -17,8 +17,10 @@ source.exclude_exts = spec
 version = 1.0.0
 
 # Python / Kivy 依赖（离线打包全部本地计算，无网络库）
-# android: 相册选图所需的 android.activity / jnius 模块（由 p4a 提供）
-requirements = python3,kivy,android
+# 注意：不要写 "android"！p4a 没有名为 android 的 recipe。
+# 相册选图用到的 android.activity / jnius 由 pyjnius 提供，kivy 已间接依赖它，
+# 若强行把 android 列为 requirement 会导致依赖图解析失败（构建在 debug 阶段退出）。
+requirements = python3,kivy
 
 # 入口文件
 source.main = main.py
@@ -27,7 +29,8 @@ source.main = main.py
 orientation = portrait
 
 # 安卓 API / NDK（用 python-for-android 久经考验的稳定组合，避免编译期失败）
-android.api = 34
+# API 33 + NDK 25b 是当前 p4a 最成熟稳定的组合，兼容性优于 34
+android.api = 33
 android.minapi = 21
 android.ndk = 25b
 # 自动接受 Android SDK 许可，避免云端构建卡在交互式确认
