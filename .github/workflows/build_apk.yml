@@ -40,6 +40,14 @@ jobs:
             libtinfo6 cmake libffi-dev libssl-dev build-essential \
             ccache patchelf
 
+      # ③b 显式固定 Java 17：AGP 8.1.1 强制要求 Java 17，
+      # GitHub runner 默认 JAVA_HOME 可能指向更低版本导致 gradle 插件应用失败。
+      - name: Use Java 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          java -version
+
       # ④ 安装构建工具（Cython 固定 0.29.34，p4a 官方推荐）
       - name: Install buildozer and Cython
         run: |
@@ -111,7 +119,7 @@ jobs:
             const lines = clean.split('\n');
             const errors = lines.filter(l =>
               l.length < 600 &&
-              /error:|Error:|ERROR:|Traceback|Command failed|ErrorReturnCode|No such file|cannot find|undefined reference|collect2|ld returned|make.*\*\*\*|Build failed|failed to|Permission denied/i.test(l)
+              /error:|Error:|ERROR:|Traceback|Command failed|ErrorReturnCode|No such file|cannot find|undefined reference|collect2|ld returned|make.*\*\*\*|Build failed|failed to|Permission denied|What went wrong|Caused by|requires Java|Java version|Unsupported class|FAILURE:|INTERNAL COMPILER ERROR/i.test(l)
             ).slice(-80).join('\n').slice(0, 12000);
             const tail = lines.filter(l => l.length < 400).slice(-30).join('\n').slice(0, 4000);
             const body = '```\n' + errors + '\n----TAIL----\n' + tail + '\n```';
