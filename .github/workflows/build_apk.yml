@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   build-android:
@@ -39,13 +40,13 @@ jobs:
             libtinfo6 cmake libffi-dev libssl-dev build-essential \
             ccache patchelf
 
-      # ④ 安装构建工具（Cython 必须 <3，p4a 才兼容）
+      # ④ 安装构建工具（Cython 固定 0.29.34，p4a 官方推荐）
       - name: Install buildozer and Cython
         run: |
           python -m pip install --upgrade pip setuptools wheel
-          python -m pip install "cython<3" buildozer
+          python -m pip install "cython==0.29.34" buildozer
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          python -m buildozer --version || buildozer version
+          buildozer version
 
       # ⑤ 缓存 SDK/NDK（加速二次构建）
       - name: Cache Buildozer global dir
@@ -54,24 +55,41 @@ jobs:
           path: .buildozer_global
           key: buildozer-global-${{ hashFiles('buildozer.spec') }}
 
-      # ⑥ 执行打包（日志落盘，失败时输出关键错误行便于诊断）
+      # ⑥ 执行打包（日志落盘，失败时把错误尾部发布成公开 Issue 供诊断）
       - name: Build APK with Buildozer
         id: buildozer
         run: |
           touch main.py
           set -o pipefail
-          python -m buildozer -v android debug 2>&1 | tee buildozer_full.log
+          buildozer -v android debug 2>&1 | tee buildozer_full.log
           RC=${PIPESTATUS[0]}
           if [ "$RC" -ne 0 ]; then
             echo "::group::构建失败日志尾部"
-            tail -n 150 buildozer_full.log
+            tail -n 120 buildozer_full.log
             echo "::endgroup::"
-            echo "::error::Buildozer 构建失败，退出码 $RC，详见上方日志"
+            echo "::error::Buildozer 构建失败，退出码 $RC"
             exit "$RC"
           fi
           APK=$(find bin -maxdepth 1 -name '*.apk' | head -n1)
           echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
           echo "Built: $APK"
+
+      # ⑥b 失败时创建公开 Issue，写入日志尾部（便于通过 API 读取真实错误）
+      - name: Report failure as issue
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let log = '';
+            try { log = fs.readFileSync('buildozer_full.log', 'utf8'); } catch (e) { log = 'no log'; }
+            const tail = log.split('\n').slice(-120).join('\n').slice(0, 60000);
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: '构建失败诊断日志（自动，可关闭）',
+              body: '```\n' + tail + '\n```'
+            });
 
       # ⑦ 无论成败都上传完整构建日志（便于失败时精确定位根因）
       - name: Upload build log (always)
