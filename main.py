@@ -206,9 +206,15 @@ class MainScreen(FloatLayout):
         self.status = "已从本地加载状态"
 
     def change_background(self):
-        """直接申请相册权限并打开系统相册选图。"""
+        """
+        申请相册权限并直接打开系统相册。
+
+        注意：ACTION_PICK 由系统图库返回 content:// Uri 并附带临时读权限，
+        本身不依赖 READ 权限；而 READ_EXTERNAL_STORAGE 在 Android 13+ 已被
+        系统直接拒绝（maxSdkVersion=32），若用 all(grants) 判断会误报"未授权"。
+        因此这里权限照申请，但无论回调结果都打开相册。
+        """
         try:
-            from android import activity
             from android.permissions import request_permissions, Permission
             self._bind_picker_once()
             perms = []
@@ -217,7 +223,8 @@ class MainScreen(FloatLayout):
                 if perm:
                     perms.append(perm)
             request_permissions(perms, self._on_permission_result)
-            self.status = "正在申请相册权限…"
+            self._open_gallery()
+            self.status = "正在打开相册…"
         except Exception as exc:
             self.status = f"相册功能仅在安卓设备可用（{type(exc).__name__}）"
 
@@ -227,10 +234,8 @@ class MainScreen(FloatLayout):
         activity.bind(on_activity_result=self._on_pick_result)
 
     def _on_permission_result(self, permissions, grants):
-        if not all(grants):
-            self.status = "未获得相册权限，请在系统设置中允许读取图片"
-            return
-        self._open_gallery()
+        # 不再因部分权限被系统拒绝而拦截相册；仅记录，不影响打开
+        pass
 
     def _open_gallery(self):
         from android import activity
@@ -241,19 +246,48 @@ class MainScreen(FloatLayout):
         activity.startActivityForResult(intent, 1001)
 
     def _on_pick_result(self, requestCode, resultCode, intent):
-        if requestCode != 1001 or resultCode != -1:
+        if requestCode != 1001 or resultCode != -1 or intent is None:
             return
         try:
             from jnius import autoclass
             uri = intent.getData()
             context = autoclass("org.kivy.android.PythonActivity").mActivity
+            out = os.path.join(App.get_running_app().user_data_dir,
+                               "bg_selected.png")
+
+            # 首选：通过 ContentResolver 打开流 -> Bitmap 解码 -> 存到应用私有目录。
+            # 这样不依赖已被废弃的 MediaStore _data 列，也不需要存储权限。
+            stream = context.getContentResolver().openInputStream(uri)
+            if stream is not None:
+                BitmapFactory = autoclass("android.graphics.BitmapFactory")
+                Options = autoclass("android.graphics.BitmapFactory$Options")
+                opt = Options()
+                opt.inSampleSize = 2          # 降采样，避免大图 OOM
+                bitmap = BitmapFactory.decodeStream(stream, None, opt)
+                stream.close()
+                if bitmap is not None:
+                    CompressFormat = autoclass(
+                        "android.graphics.Bitmap$CompressFormat"
+                    )
+                    fos = autoclass("java.io.FileOutputStream")(out)
+                    bitmap.compress(CompressFormat.PNG, 90, fos)
+                    fos.flush()
+                    fos.close()
+                    bitmap.recycle()
+                    self._apply_background(out)
+                    return
+
+            # 兜底：老设备可查询 _data 列得到真实路径
             cursor = context.getContentResolver().query(
                 uri, ["_data"], None, None, None
             )
             if cursor and cursor.moveToFirst():
                 path = cursor.getString(cursor.getColumnIndex("_data"))
                 cursor.close()
-                self._apply_background(path)
+                if path and os.path.exists(path):
+                    self._apply_background(path)
+                    return
+            self.status = "未能读取所选图片，请换一张试试"
         except Exception as exc:
             self.status = f"读取图片失败：{exc}"
 

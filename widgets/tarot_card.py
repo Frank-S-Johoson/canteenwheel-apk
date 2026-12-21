@@ -2,71 +2,74 @@
 """
 tarot_card.py —— 塔罗牌抽取动画控件
 
-本次重做：
-  - 三张牌背面同时悬空在上半屏，带拖拽/聚拢的力量感动画；
-  - 其中一张沿 X 轴翻面，露出带纸面实体的正面；
-  - 正面信息分区排布，不再重叠；
-  - 不再绘制任何转轴/准星图形。
+修正要点（v1.0.3）：
+  - 卡牌按固定宽高比 0.62 计算尺寸，不再是"按舞台宽取宽、按舞台高取高"的细长条；
+  - 卡片基类改用 Scatter，scale / rotation 才是真实变换属性；
+    原先用 FloatLayout 动画 scale_x（不存在的属性）会在 Animation.start 抛异常导致闪退；
+  - 翻面用 width 收缩/展开（2D 模拟沿 X 轴翻转），不依赖不存在的 scale_x；
+  - 纸面与文字统一用控件自身局部坐标绘制，避免位置错乱重叠；
+  - 保留 Scatter 手势（可拖拽/旋转舞台），不绘制任何转轴或准星图形。
 """
 
 from kivy.clock import Clock
 from kivy.uix.scatter import Scatter
-from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.label import Label
-from kivy.graphics import Color, RoundedRectangle, Line, Ellipse
+from kivy.graphics import Color, RoundedRectangle, Line
 from kivy.animation import Animation
 from kivy.metrics import dp, sp
 from kivy.properties import StringProperty
 
 from core.theme import (
-    XIDIAN_RED, XIDIAN_BLUE, WHITE, TEXT_DARK,
+    XIDIAN_RED, XIDIAN_BLUE, TEXT_DARK,
     CARD_SUIT_SYMBOLS, CARD_RANK_POOL,
 )
 
+# 标准塔罗牌宽高比约 0.62（宽 / 高）
+CARD_RATIO = 0.62
 
-class CardBack(FloatLayout):
-    """牌背：深蓝纸面 + 西电红几何纹样，无转轴图形。"""
+
+class CardBack(Scatter):
+    """牌背：深蓝纸面 + 西电红描边，无转轴图形。"""
 
     def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+        super().__init__(
+            do_rotation=False, do_scale=False, do_translation=False,
+            auto_bring_to_front=False, **kwargs
+        )
         with self.canvas.before:
-            Color(0, 0, 0, 0.24)
-            self._shadow = RoundedRectangle(radius=[dp(16)])
+            Color(0, 0, 0, 0.22)
+            self._shadow = RoundedRectangle(radius=[dp(10)])
             Color(*XIDIAN_BLUE)
-            self._paper = RoundedRectangle(radius=[dp(14)])
-            Color(*XIDIAN_RED[:3], 0.75)
-            self._border = Line(width=dp(2.5), radius=[dp(14)])
-            Color(1, 1, 1, 0.22)
-            self._inner = Line(width=dp(1), radius=[dp(10)])
-            Color(1, 1, 1, 0.12)
-            self._emblem = Ellipse()
+            self._paper = RoundedRectangle(radius=[dp(10)])
+            Color(*XIDIAN_RED[:3], 0.9)
+            self._border = Line(width=dp(2), radius=[dp(10)])
+            Color(1, 1, 1, 0.20)
+            self._inner = Line(width=1, radius=[dp(7)])
         self.hint = Label(
-            text="？", font_size=sp(46), bold=True,
-            color=(1, 1, 1, 0.78), size_hint=(None, None),
+            text="？", font_size=sp(30), bold=True,
+            color=(1, 1, 1, 0.85), size_hint=(None, None),
+            halign="center", valign="middle",
         )
         self.add_widget(self.hint)
-        self.bind(pos=self._layout, size=self._layout)
+        self.bind(size=self._layout)
         self._layout()
 
     def _layout(self, *args):
-        x, y = self.pos
         w, h = self.size
         pad = dp(7)
-        self._shadow.pos = (x + dp(4), y - dp(6))
+        self._shadow.pos = (dp(4), -dp(6))
         self._shadow.size = (w, h)
-        self._paper.pos = (x, y)
+        self._paper.pos = (0, 0)
         self._paper.size = (w, h)
-        self._border.rectangle = (x, y, w, h)
-        self._inner.rectangle = (x + pad, y + pad, w - 2 * pad, h - 2 * pad)
-        e = min(w, h) * 0.34
-        self._emblem.pos = (x + (w - e) / 2, y + (h - e) / 2)
-        self._emblem.size = (e, e)
+        self._border.rectangle = (0, 0, w, h)
+        self._inner.rectangle = (pad, pad, w - 2 * pad, h - 2 * pad)
+        self.hint.pos = (0, 0)
         self.hint.size = (w, h)
-        self.hint.pos = (x, y)
+        self.hint.text_size = (w, h)
 
 
-class TarotCard(FloatLayout):
-    """牌面：带纸面实体的正面，信息分区排布，互不重叠。"""
+class TarotCard(Scatter):
+    """牌面：带纸面实体的正面，信息按纵向分区排布，互不重叠。"""
 
     cafeteria = StringProperty("")
     floor_text = StringProperty("")
@@ -76,7 +79,10 @@ class TarotCard(FloatLayout):
 
     def __init__(self, cafeteria="", floor_text="", window_name="",
                  rank="A", suit=None, **kwargs):
-        super().__init__(**kwargs)
+        super().__init__(
+            do_rotation=False, do_scale=False, do_translation=False,
+            auto_bring_to_front=False, **kwargs
+        )
         self.cafeteria = cafeteria
         self.floor_text = floor_text
         self.window_name = window_name
@@ -86,76 +92,68 @@ class TarotCard(FloatLayout):
 
     def _build_face(self):
         with self.canvas.before:
-            Color(0, 0, 0, 0.24)
-            self._shadow = RoundedRectangle(radius=[dp(16)])
+            Color(0, 0, 0, 0.22)
+            self._shadow = RoundedRectangle(radius=[dp(10)])
             Color(1, 1, 1, 1)
-            self._paper = RoundedRectangle(radius=[dp(14)])
+            self._paper = RoundedRectangle(radius=[dp(10)])
             Color(*XIDIAN_RED[:3], 0.9)
-            self._border = Line(width=dp(2.5), radius=[dp(14)])
-            Color(*XIDIAN_BLUE[:3], 0.35)
-            self._inner = Line(width=dp(1), radius=[dp(10)])
+            self._border = Line(width=dp(2), radius=[dp(10)])
+            Color(*XIDIAN_BLUE[:3], 0.30)
+            self._inner = Line(width=1, radius=[dp(7)])
 
         self.corner = Label(
             text=f"{self.rank}\n{self.suit}", halign="left", valign="top",
-            font_size=sp(15), bold=True, color=XIDIAN_RED,
+            font_size=sp(13), bold=True, color=XIDIAN_RED,
             size_hint=(None, None),
         )
         self.cafe_label = Label(
             text=self.cafeteria, halign="center", valign="middle",
-            font_size=sp(17), bold=True, color=TEXT_DARK,
+            font_size=sp(14), bold=True, color=TEXT_DARK,
             size_hint=(None, None),
         )
         self.floor_label = Label(
             text=self.floor_text, halign="center", valign="middle",
-            font_size=sp(15), color=XIDIAN_BLUE,
+            font_size=sp(12), color=XIDIAN_BLUE,
             size_hint=(None, None),
         )
         self.window_label = Label(
             text=self.window_name, halign="center", valign="middle",
-            font_size=sp(40), bold=True, color=XIDIAN_RED,
+            font_size=sp(30), bold=True, color=XIDIAN_RED,
             size_hint=(None, None),
         )
         self.foot_label = Label(
             text="食堂 · 楼层 · 窗口", halign="center", valign="middle",
-            font_size=sp(11), color=(0.45, 0.48, 0.52, 1),
+            font_size=sp(9), color=(0.45, 0.48, 0.52, 1),
             size_hint=(None, None),
         )
         for w in (self.corner, self.cafe_label, self.floor_label,
                   self.window_label, self.foot_label):
             self.add_widget(w)
-        self.bind(pos=self._layout, size=self._layout)
+        self.bind(size=self._layout)
         self._layout()
 
     def _layout(self, *args):
-        x, y = self.pos
         w, h = self.size
-        pad = dp(8)
-        self._shadow.pos = (x + dp(4), y - dp(6))
+        pad = dp(7)
+        self._shadow.pos = (dp(4), -dp(6))
         self._shadow.size = (w, h)
-        self._paper.pos = (x, y)
+        self._paper.pos = (0, 0)
         self._paper.size = (w, h)
-        self._border.rectangle = (x, y, w, h)
-        self._inner.rectangle = (x + pad, y + pad, w - 2 * pad, h - 2 * pad)
+        self._border.rectangle = (0, 0, w, h)
+        self._inner.rectangle = (pad, pad, w - 2 * pad, h - 2 * pad)
 
-        self.corner.pos = (x + dp(12), y + h - dp(62))
-        self.corner.size = (dp(64), dp(54))
-        self.corner.text_size = self.corner.size
-
-        self.cafe_label.pos = (x, y + h * 0.66)
-        self.cafe_label.size = (w, h * 0.14)
-        self.cafe_label.text_size = self.cafe_label.size
-
-        self.floor_label.pos = (x, y + h * 0.52)
-        self.floor_label.size = (w, h * 0.12)
-        self.floor_label.text_size = self.floor_label.size
-
-        self.window_label.pos = (x, y + h * 0.26)
-        self.window_label.size = (w, h * 0.24)
-        self.window_label.text_size = self.window_label.size
-
-        self.foot_label.pos = (x, y + h * 0.10)
-        self.foot_label.size = (w, h * 0.10)
-        self.foot_label.text_size = self.foot_label.size
+        # 五个互不重叠的纵向分区（自上而下）
+        bands = [
+            (self.corner,       0.78, 0.16, dp(6)),
+            (self.cafe_label,   0.64, 0.13, dp(4)),
+            (self.floor_label,  0.51, 0.12, dp(4)),
+            (self.window_label, 0.26, 0.24, dp(2)),
+            (self.foot_label,   0.09, 0.11, dp(2)),
+        ]
+        for widget, y_frac, h_frac, side in bands:
+            widget.pos = (side, h * y_frac)
+            widget.size = (w - 2 * side, h * h_frac)
+            widget.text_size = widget.size
 
 
 class TarotStage(Scatter):
@@ -164,7 +162,7 @@ class TarotStage(Scatter):
     def __init__(self, **kwargs):
         super().__init__(
             do_rotation=True, do_scale=True, do_translation=True,
-            auto_bring_to_front=True, **kwargs
+            auto_bring_to_front=False, **kwargs
         )
         self._backs = []
         self._front = None
@@ -173,13 +171,16 @@ class TarotStage(Scatter):
 
     # ---------- 基础布局 ----------
     def _card_size(self):
-        return (self.width * 0.30, self.height * 0.82)
+        """固定宽高比，同时受舞台宽与高约束，避免细长条或溢出。"""
+        w = min(self.width * 0.46, self.height * 0.36)
+        w = max(w, dp(40))
+        return (w, w / CARD_RATIO)
 
     def _base_centers(self):
         return [
-            (self.width * 0.22, self.height * 0.56),
-            (self.width * 0.50, self.height * 0.60),
-            (self.width * 0.78, self.height * 0.56),
+            (self.width * 0.26, self.height * 0.58),
+            (self.width * 0.50, self.height * 0.62),
+            (self.width * 0.74, self.height * 0.58),
         ]
 
     def _layout_children(self, *args):
@@ -195,15 +196,15 @@ class TarotStage(Scatter):
         self._front = None
 
     def show_three_backs(self):
-        """静止状态也展示三张背面牌。"""
+        """静止状态也展示三张背面牌（扇形错落）。"""
         self._clear()
         cw, ch = self._card_size()
         for i, (cx, cy) in enumerate(self._base_centers()):
             back = CardBack()
             back.size = (cw, ch)
             back.center = (cx, cy)
-            back.rotation = (-14, 0, 14)[i]
-            back.scale = 0.92
+            back.rotation = (-12, 0, 12)[i]
+            back.scale = 0.94
             self.add_widget(back)
             self._backs.append(back)
 
@@ -211,33 +212,30 @@ class TarotStage(Scatter):
     def play_draw(self, window, path, on_complete=None):
         """三背悬空 -> 拖拽聚拢 -> 一张翻面 -> 正面落定。"""
         self.show_three_backs()
-        Animation(scale=1, rotation=0, x=0, y=0, duration=0.18).start(self)
+        Animation(scale=1, rotation=0, duration=0.18).start(self)
         centers = self._base_centers()
 
-        # 第一段：三张牌从下方被“甩”上来，带 out_back 力量感
+        # 第一段：三张牌从下方被"甩"上来，带 out_back 力量感
         for i, (back, (cx, cy)) in enumerate(zip(self._backs, centers)):
             back.center = (cx, cy - self.height * 0.20)
             back.scale = 0.78
-            back.rotation = (-26, 0, 26)[i]
-            anim = Animation(
-                center_y=cy, scale=1.02, rotation=(-14, 0, 14)[i],
+            back.rotation = (-24, 0, 24)[i]
+            Animation(
+                center_y=cy, scale=1.0, rotation=(-12, 0, 12)[i],
                 duration=0.42, transition="out_back"
-            )
-            anim.start(back)
+            ).start(back)
 
-        # 第二段：向中心聚拢，像被手攥住
         Clock.schedule_once(
             lambda dt: self._gather(window, path, on_complete), 0.48
         )
 
     def _gather(self, window, path, on_complete):
-        cx, cy = self.width * 0.5, self.height * 0.58
+        cx, cy = self.width * 0.5, self.height * 0.60
         for back in self._backs:
-            anim = Animation(
+            Animation(
                 center_x=cx, center_y=cy, rotation=0, scale=0.96,
                 duration=0.30, transition="out_quad"
-            )
-            anim.start(back)
+            ).start(back)
         Clock.schedule_once(
             lambda dt: self._flip(window, path, on_complete), 0.34
         )
@@ -253,15 +251,16 @@ class TarotStage(Scatter):
             if i == idx:
                 continue
             Animation(
-                center_x=self.width * (0.16 if i == 0 else 0.84),
-                center_y=self.height * 0.44,
-                scale=0.72, opacity=0.25,
+                center_x=self.width * (0.18 if i == 0 else 0.82),
+                center_y=self.height * 0.46,
+                scale=0.74, opacity=0.28,
                 duration=0.38, transition="out_quad"
             ).start(other)
 
-        # 沿 X 轴翻面（2D 模拟）：压扁 -> 换正面 -> 展开
-        shrink = Animation(scale_x=0.02, duration=0.16,
-                           transition="in_quad")
+        # 沿 X 轴翻面（2D 模拟）：宽度压到接近 0 -> 换正面 -> 展开
+        thin = dp(4)
+        shrink = Animation(width=thin, x=cx - thin / 2.0,
+                           duration=0.18, transition="in_quad")
         shrink.bind(on_complete=lambda *_: self._show_front(
             back, window, path, (cx, cy), (cw, ch), on_complete
         ))
@@ -270,26 +269,28 @@ class TarotStage(Scatter):
     def _show_front(self, back, window, path, center, size, on_complete):
         self.remove_widget(back)
         self._backs.remove(back)
-        rank = CARD_RANK_POOL[(sum(map(ord, window.id)) % len(CARD_RANK_POOL))]
-        suit = CARD_SUIT_SYMBOLS[(sum(map(ord, window.name)) % len(CARD_SUIT_SYMBOLS))]
+        rank = CARD_RANK_POOL[sum(map(ord, str(window.id))) % len(CARD_RANK_POOL)]
+        suit = CARD_SUIT_SYMBOLS[sum(map(ord, str(window.name))) % len(CARD_SUIT_SYMBOLS)]
         front = TarotCard(
             cafeteria=path["cafeteria"],
             floor_text=f"{path['floor']} 层",
             window_name=path["window"],
             rank=rank, suit=suit,
         )
-        front.size = size
-        front.center = center
-        front.scale_x = 0.02
-        front.scale = 1.0
+        cx, cy = center
+        cw, ch = size
+        thin = dp(4)
+        front.size = (thin, ch)
+        front.pos = (cx - thin / 2.0, cy - ch / 2.0)
         self.add_widget(front)
         self._front = front
-        expand = Animation(scale_x=1, duration=0.30, transition="out_back")
+        expand = Animation(width=cw, x=cx - cw / 2.0,
+                           duration=0.30, transition="out_back")
         expand.bind(on_complete=lambda *_: self._settle(front, on_complete))
         expand.start(front)
 
     def _settle(self, front, on_complete):
-        # 落定时轻微上浮，强化“悬空”感
+        # 落定时轻微上浮，强化"悬空"感
         anim = Animation(
             center_y=self.height * 0.62, scale=1.04,
             duration=0.22, transition="out_elastic"
@@ -299,4 +300,4 @@ class TarotStage(Scatter):
         anim.start(front)
 
     def reset_transform(self):
-        Animation(scale=1, rotation=0, x=0, y=0, duration=0.3).start(self)
+        Animation(scale=1, rotation=0, duration=0.3).start(self)
