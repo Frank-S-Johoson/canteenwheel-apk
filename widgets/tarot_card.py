@@ -285,6 +285,8 @@ class TarotStage(FloatLayout):
         self._animating = False   # 抽取动画期间禁用拖拽，避免与动画抢属性
         self._touch_start = None
         self._active_touch = None
+        self._generation = 0      # 每次抽取递增，用来作废上一轮残留回调
+        self._pending = []        # 本轮已排期的 Clock 事件句柄
         self.bind(size=self._layout_children, pos=self._layout_children,
                   drag_x=self._on_drag, drag_y=self._on_drag)
         self.show_three_backs()
@@ -374,10 +376,34 @@ class TarotStage(FloatLayout):
             self._capture_home()
 
     def _clear(self):
+        # 先取消旧控件上的动画，避免已移除控件残留的 on_complete 回调再改 _backs
         for w in list(self.children):
+            Animation.cancel_all(w)
             self.remove_widget(w)
         self._backs = []
         self._front = None
+
+    # ---------- 重入保护 ----------
+    def _schedule(self, fn, timeout):
+        """排期一个只属于本轮抽取的回调；新一轮开始后旧回调自动作废。"""
+        token = self._generation
+
+        def guard(dt):
+            if token != self._generation or not self._animating:
+                return
+            fn()
+
+        ev = Clock.schedule_once(guard, timeout)
+        self._pending.append(ev)
+        return ev
+
+    def _cancel_pending(self):
+        for ev in self._pending:
+            try:
+                ev.cancel()
+            except Exception:
+                pass
+        self._pending = []
 
     def show_three_backs(self):
         """静止状态也展示三张背面牌（扇形错落）。"""
@@ -395,7 +421,11 @@ class TarotStage(FloatLayout):
 
     # ---------- 抽取动画 ----------
     def play_draw(self, window, path, on_complete=None):
-        """三背悬空 -> 拖拽聚拢 -> 一张翻面 -> 正面落定。"""
+        """三背悬空 -> 拖拽聚拢 -> 一张翻面 -> 正面落定。返回是否已开始。"""
+        if self._animating:
+            return False            # 高频点击：直接拒绝重入，不重建牌阵
+        self._generation += 1
+        self._cancel_pending()
         self.show_three_backs()
         self._animating = True
         self.drag_x = 0
@@ -412,9 +442,10 @@ class TarotStage(FloatLayout):
                 duration=0.42, transition="out_back"
             ).start(back)
 
-        Clock.schedule_once(
-            lambda dt: self._gather(window, path, on_complete), 0.48
+        self._schedule(
+            lambda: self._gather(window, path, on_complete), 0.48
         )
+        return True
 
     def _gather(self, window, path, on_complete):
         cx, cy = self._pt(0.5, 0.60)
@@ -423,12 +454,14 @@ class TarotStage(FloatLayout):
                 center_x=cx, center_y=cy, rotation=0, scale=0.96,
                 duration=0.30, transition="out_quad"
             ).start(back)
-        Clock.schedule_once(
-            lambda dt: self._flip(window, path, on_complete), 0.34
+        self._schedule(
+            lambda: self._flip(window, path, on_complete), 0.34
         )
 
     def _flip(self, window, path, on_complete):
         idx = 1  # 中间那张翻面
+        if len(self._backs) <= idx:
+            return
         back = self._backs[idx]
         cx, cy = back.center
         cw, ch = back.size
@@ -454,8 +487,12 @@ class TarotStage(FloatLayout):
         shrink.start(back)
 
     def _show_front(self, back, window, path, center, size, on_complete):
+        if back not in self.children:
+            return
+        Animation.cancel_all(back)
         self.remove_widget(back)
-        self._backs.remove(back)
+        if back in self._backs:
+            self._backs.remove(back)
         rank = CARD_RANK_POOL[sum(map(ord, str(window.id))) % len(CARD_RANK_POOL)]
         suit = CARD_SUIT_SYMBOLS[sum(map(ord, str(window.name))) % len(CARD_SUIT_SYMBOLS)]
         front = TarotCard(
@@ -488,6 +525,7 @@ class TarotStage(FloatLayout):
     def _finish(self, on_complete):
         """动画结束：解除拖拽锁，重新记录静止位姿供复位使用。"""
         self._animating = False
+        self._cancel_pending()
         self._capture_home()
         if on_complete:
             on_complete()
