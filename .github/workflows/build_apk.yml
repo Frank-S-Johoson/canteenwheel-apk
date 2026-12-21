@@ -198,11 +198,16 @@ jobs:
       - name: Publish APK to Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.6
-          name: 食堂吃什么·塔罗转盘 v1.0.6（安卓 APK）
+          tag_name: v1.0.7
+          name: 食堂吃什么·塔罗转盘 v1.0.7（安卓 APK）
           body: |
             ## 食堂吃什么 · 塔罗转盘（人工智能导论大作业）
             西电红蓝主题 · iOS 毛玻璃仿真 · 三张牌背翻面动画 · 完全离线
+
+            v1.0.7：
+            - 修复卡牌跑到屏幕左下角、牌框内空无一物：Kivy 普通 Widget 的 pos 是绝对屏幕坐标，牌阵却一直按局部比例计算 center；现统一用 self.x/self.y + 比例换算，并绑定 pos 变化重新布局
+            - 主页壁纸换成用户新提供的图（横图按竖屏比例做偏左自适应裁剪，保留人物主体，738x1080），仍为 cover 等比缩放居中裁剪
+            - 其余贴图、塔罗牌背、按钮布局、拖拽复位、文本滚动沿用 v1.0.6
 
             v1.0.6：
             - 修复右侧功能面板、侧栏背景、小贴士面板、牌阵全部堆到屏幕左侧：FloatLayout 子控件误用绝对坐标 pos: (0, 0)，改为 pos_hint 相对定位

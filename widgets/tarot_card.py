@@ -291,8 +291,8 @@ class TarotStage(FloatLayout):
         self._animating = False   # 抽取动画期间禁用拖拽，避免与动画抢属性
         self._touch_start = None
         self._active_touch = None
-        self.bind(size=self._layout_children, drag_x=self._on_drag,
-                  drag_y=self._on_drag)
+        self.bind(size=self._layout_children, pos=self._layout_children,
+                  drag_x=self._on_drag, drag_y=self._on_drag)
         self.show_three_backs()
 
     # ---------- 框内拖动 / 自动复位 ----------
@@ -354,11 +354,21 @@ class TarotStage(FloatLayout):
         w = max(w, dp(40))
         return (w, w / CARD_RATIO)
 
+    def _pt(self, fx, fy):
+        """
+        局部比例 -> 绝对窗口坐标。
+
+        Kivy 普通 Widget 的 pos 是绝对屏幕坐标（不是相对父容器），
+        TarotStage 虽然是 FloatLayout，其子控件 CardBack/TarotCard 的
+        center 也必须用绝对坐标，否则牌会被画到屏幕左下角、牌框里空无一物。
+        """
+        return (self.x + self.width * fx, self.y + self.height * fy)
+
     def _base_centers(self):
         return [
-            (self.width * 0.26, self.height * 0.58),
-            (self.width * 0.50, self.height * 0.62),
-            (self.width * 0.74, self.height * 0.58),
+            self._pt(0.26, 0.58),
+            self._pt(0.50, 0.62),
+            self._pt(0.74, 0.58),
         ]
 
     def _layout_children(self, *args):
@@ -413,7 +423,7 @@ class TarotStage(FloatLayout):
         )
 
     def _gather(self, window, path, on_complete):
-        cx, cy = self.width * 0.5, self.height * 0.60
+        cx, cy = self._pt(0.5, 0.60)
         for back in self._backs:
             Animation(
                 center_x=cx, center_y=cy, rotation=0, scale=0.96,
@@ -434,8 +444,8 @@ class TarotStage(FloatLayout):
             if i == idx:
                 continue
             Animation(
-                center_x=self.width * (0.18 if i == 0 else 0.82),
-                center_y=self.height * 0.46,
+                center_x=self.x + self.width * (0.18 if i == 0 else 0.82),
+                center_y=self.y + self.height * 0.46,
                 scale=0.74, opacity=0.28,
                 duration=0.38, transition="out_quad"
             ).start(other)
@@ -475,7 +485,7 @@ class TarotStage(FloatLayout):
     def _settle(self, front, on_complete):
         # 落定时轻微上浮，强化"悬空"感
         anim = Animation(
-            center_y=self.height * 0.62, scale=1.04,
+            center_y=self.y + self.height * 0.62, scale=1.04,
             duration=0.22, transition="out_elastic"
         )
         anim.bind(on_complete=lambda *_: self._finish(on_complete))
