@@ -211,7 +211,11 @@ class MainScreen(FloatLayout):
             from android import activity
             from android.permissions import request_permissions, Permission
             self._bind_picker_once()
-            perms = [Permission.READ_MEDIA_IMAGES, Permission.READ_EXTERNAL_STORAGE]
+            perms = []
+            for name in ("READ_MEDIA_IMAGES", "READ_EXTERNAL_STORAGE"):
+                perm = getattr(Permission, name, None)
+                if perm:
+                    perms.append(perm)
             request_permissions(perms, self._on_permission_result)
             self.status = "正在申请相册权限…"
         except Exception as exc:
@@ -219,6 +223,7 @@ class MainScreen(FloatLayout):
 
     def _bind_picker_once(self):
         from android import activity
+        activity.unbind(on_activity_result=self._on_pick_result)
         activity.bind(on_activity_result=self._on_pick_result)
 
     def _on_permission_result(self, permissions, grants):
