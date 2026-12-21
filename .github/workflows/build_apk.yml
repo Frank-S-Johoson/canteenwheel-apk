@@ -95,10 +95,10 @@ jobs:
       - name: Decode bundled default images
         run: |
           mkdir -p assets
-          for name in wallpaper.jpg tip_bg.jpg side_bg.jpg card_back.jpg; do
+          for name in wallpaper.jpg tip_bg.jpg side_bg.jpg card_back.jpg icon.png; do
             base64 -d "assets/$name.b64" > "assets/$name"
           done
-          ls -lh assets/*.jpg
+          ls -lh assets/*.jpg assets/icon.png
 
       # ④e 联网下载无水印塔罗牌背：Grimaud 1898 红绿格纹牌背，
       #    Wikimedia Commons 公有领域（PD-old），500px 标准缩略图。
@@ -198,11 +198,15 @@ jobs:
       - name: Publish APK to Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.1
-          name: 食堂吃什么·塔罗转盘 v1.1.1（安卓 APK）
+          tag_name: v1.1.2
+          name: 食堂吃什么·塔罗转盘 v1.1.2（安卓 APK）
           body: |
             ## 食堂吃什么 · 塔罗转盘（人工智能导论大作业）
             西电红蓝主题 · iOS 毛玻璃仿真 · 三张牌背翻面动画 · 完全离线
+
+            v1.1.2：
+            - 修复高频点击抽取闪退：抽取期间按钮禁用并置灰，业务层与动画层双重重入保护；TarotStage 用 generation 令牌作废上一轮残留回调，重建牌阵前取消旧控件上的所有动画，并对翻面/换正面加存在性防御；另有 4 秒兜底解锁避免按钮永久失效
+            - 应用图标换成用户新提供的兔耳角色图（512x512 PNG，构建期由 b64 解码），buildozer.spec 新增 icon.filename
 
             v1.1.1（含 v1.1.0 全部改动）：
             - 收藏/取消当前窗口按钮改为动态文案：首次进入显示「收藏/取消当前窗口」；抽取后未收藏显示「收藏当前窗口」、已收藏显示「取消当前窗口」；在收藏弹窗里删除收藏也会即时更新文案

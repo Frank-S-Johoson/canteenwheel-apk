@@ -14,7 +14,7 @@ source.exclude_exts = spec
 # 如需把 assets 整个目录打进包，确认上面的扩展名已覆盖字体/图片
 
 # 版本
-version = 1.1.1
+version = 1.1.2
 
 # Python / Kivy 依赖（离线打包全部本地计算，无网络库）
 # 注意：不要写 "android"！p4a 没有名为 android 的 recipe。
@@ -46,6 +46,9 @@ android.accept_sdk_license = True
 
 # 权限：读取相册图片作为主页背景
 android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES
+
+# 应用图标（构建期由 assets/icon.png.b64 解码还原，512x512 PNG）
+icon.filename = %(source.dir)s/assets/icon.png
 
 # 是否请求全屏
 fullscreen = 0
