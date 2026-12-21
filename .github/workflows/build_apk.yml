@@ -79,6 +79,16 @@ jobs:
           print('Patched', path)
           PY
 
+      # ④c 下载开源中文字体（构建期联网即可，APK 运行时完全离线）
+      # 安卓默认 Roboto 不含汉字，不捆绑字体会导致所有中文显示成方框。
+      - name: Bundle Chinese font
+        run: |
+          mkdir -p assets/fonts
+          curl -L --fail --retry 3 --retry-delay 2 \
+            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf" \
+            -o assets/fonts/NotoSansCJKsc-Regular.otf
+          ls -lh assets/fonts/
+
       # ⑤ 缓存 SDK/NDK（加速二次构建）
       - name: Cache Buildozer global dir
         uses: actions/cache@v4
@@ -86,7 +96,7 @@ jobs:
           path: ~/.buildozer
           key: buildozer-home-v2-${{ hashFiles('buildozer.spec') }}
 
-      # ⑥ 执行打包（日志落盘，失败时把错误关键行发布成公开 Issue 供诊断）
+      # ⑥ 执行打包（日志落盘，失败时把错误尾部发布成公开 Issue 供诊断）
       - name: Build APK with Buildozer
         id: buildozer
         run: |
@@ -105,7 +115,7 @@ jobs:
           echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
           echo "Built: $APK"
 
-      # ⑥b 失败时创建公开 Issue，写入错误关键行（便于通过 API 读取真实错误）
+      # ⑥b 失败时创建公开 Issue，写入日志尾部（便于通过 API 读取真实错误）
       - name: Report failure as issue
         if: failure()
         uses: actions/github-script@v7
@@ -151,11 +161,13 @@ jobs:
       - name: Publish APK to Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: 食堂吃什么·塔罗转盘 v1.0.0（安卓 APK）
+          tag_name: v1.0.1
+          name: 食堂吃什么·塔罗转盘 v1.0.1（安卓 APK）
           body: |
             ## 食堂吃什么 · 塔罗转盘（人工智能导论大作业）
             西电红蓝主题 · iOS 毛玻璃仿真 · 塔罗牌团展动画 · 完全离线
+
+            v1.0.1 修复：内置 Noto Sans CJK 中文字体，解决安卓端中文显示为方框的问题。
 
             ### 安装
             下载下方 `.apk` 传到安卓手机，允许「安装未知来源应用」后安装。
