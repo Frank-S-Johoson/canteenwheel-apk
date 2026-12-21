@@ -48,6 +48,29 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           buildozer version
 
+      # ④b 修复 buildozer 的预览版构建工具 bug：
+      # 它会强制安装 sdkmanager --list 中最新的 build-tools（当前为 38.0.0rc2），
+      # 该预览包实际无法安装，导致 build-tools 目录为空、aidl 缺失、构建失败。
+      # 这里过滤掉 rc/beta/alpha/preview 版本，让 buildozer 选择最新稳定版。
+      - name: Patch buildozer to skip preview build-tools
+        run: |
+          python - <<'PY'
+          import buildozer.targets.android as m
+          path = m.__file__
+          with open(path, encoding='utf-8') as f:
+              src = f.read()
+          old = "            build_tools_versions.append(parse(version))"
+          new = ("            if any(tag in version.lower() for tag in\n"
+                 "                   ('rc', 'beta', 'alpha', 'preview')):\n"
+                 "                continue\n"
+                 "            build_tools_versions.append(parse(version))")
+          if old not in src:
+              raise SystemExit('buildozer patch target not found; aborting')
+          with open(path, 'w', encoding='utf-8') as f:
+              f.write(src.replace(old, new, 1))
+          print('Patched', path)
+          PY
+
       # ⑤ 缓存 SDK/NDK（加速二次构建）
       - name: Cache Buildozer global dir
         uses: actions/cache@v4
