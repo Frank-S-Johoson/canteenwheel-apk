@@ -26,10 +26,12 @@ source.main = main.py
 # 屏幕方向：竖屏（手机自适应）
 orientation = portrait
 
-# 安卓 API / NDK（云端 Docker 镜像内已预装，用稳定组合避免构建失败）
-android.api = 35
+# 安卓 API / NDK（用 python-for-android 久经考验的稳定组合，避免编译期失败）
+android.api = 34
 android.minapi = 21
 android.ndk = 25b
+# 自动接受 Android SDK 许可，避免云端构建卡在交互式确认
+android.accept_sdk_license = True
 
 # 权限：读取相册图片作为主页背景
 android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES

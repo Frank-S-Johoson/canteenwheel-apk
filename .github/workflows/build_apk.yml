@@ -1,48 +1,78 @@
 # GitHub Actions —— 云端自动打包 Android APK，并发布为公开可下载的 Release
-# 使用方法：把本项目整个 CanteenWheel 目录上传到 GitHub 仓库后，
-#          进入 Actions 标签页手动触发（workflow_dispatch），或推送到 main/master 自动触发。
-# 构建完成后：
-#   1) Artifacts 里有 canteenwheel-apk（zip，需登录下载）；
-#   2) 同时自动创建一个 Release，APK 作为附件公开下载（无需登录，可直接下载到手机）。
+# 采用官方标准做法：直接在 ubuntu-latest 安装 buildozer（不依赖第三方 Docker action，更稳定）
+# 触发：push 到 main/master 自动触发，或在 Actions 页面手动 Run workflow
+# 完成后：APK 挂到 Release（公开可下载） + Artifacts（需登录下载）
 
 name: Build Android APK
 
 on:
-  workflow_dispatch:          # 允许在 Actions 页面点按钮手动触发
+  workflow_dispatch:
   push:
-    branches: [main, master]  # 推送代码到主分支自动触发
+    branches: [main, master]
 
-# 允许 GITHUB_TOKEN 创建 Release（上传 APK 附件）
 permissions:
   contents: write
 
 jobs:
   build-android:
     name: Build for Android
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04   # 22.04 对 p4a/python3.10 兼容性最稳
 
     steps:
-      # ① 拉取仓库代码
+      # ① 拉取代码
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # ② 用官方 Buildozer Docker 镜像构建 APK（无需本地装 Linux/SDK/NDK）
+      # ② 安装系统依赖（Buildozer / python-for-android 官方要求）
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git zip unzip openjdk-17-jdk python3-pip python3-venv \
+            autoconf automake libtool pkg-config zlib1g-dev \
+            libncurses5-dev libncursesw5-dev libtinfo6 cmake \
+            libffi-dev libssl-dev build-essential ccache patchelf
+
+      # ③ 安装 Python 构建工具（Cython 必须 <3，p4a 才兼容）
+      - name: Install buildozer and Cython
+        run: |
+          python3 -m pip install --upgrade pip setuptools wheel
+          python3 -m pip install "cython<3" buildozer
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          buildozer version
+
+      # ④ 缓存 SDK/NDK（可选，加速二次构建）
+      - name: Cache Buildozer global dir
+        uses: actions/cache@v4
+        with:
+          path: .buildozer_global
+          key: buildozer-global-${{ hashFiles('buildozer.spec') }}
+
+      # ⑤ 自动接受 Android SDK 许可（避免交互式等待卡死）
+      - name: Accept Android SDK licenses
+        run: |
+          sed -i 's/^#\?android.accept_sdk_license.*/android.accept_sdk_license = True/' buildozer.spec
+          grep -n 'accept_sdk_license' buildozer.spec || echo 'android.accept_sdk_license = True' >> buildozer.spec
+
+      # ⑥ 执行打包
       - name: Build APK with Buildozer
         id: buildozer
-        uses: ArtemSBulgakov/buildozer-action@v1
-        with:
-          command: buildozer android debug
-          buildozer_version: stable
+        run: |
+          touch main.py
+          buildozer -v android debug
+          APK=$(find bin -maxdepth 1 -name '*.apk' | head -n1)
+          echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
+          echo "Built: $APK"
 
-      # ③ 把生成的 APK 作为构建产物上传，供网页下载（需登录）
+      # ⑦ 上传 artifact（需登录下载）
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: canteenwheel-apk
-          path: ${{ steps.buildozer.outputs.filename }}
+          path: bin/*.apk
           if-no-files-found: error
 
-      # ④ 发布为公开 Release，APK 作为附件（无需登录即可下载到手机）
+      # ⑧ 发布为公开 Release，APK 作为附件（可直接下载到手机）
       - name: Publish APK to Release
         uses: softprops/action-gh-release@v2
         with:
@@ -55,7 +85,7 @@ jobs:
             ### 安装
             下载下方 `.apk` 传到安卓手机，允许「安装未知来源应用」后安装。
             首次启动无需联网、无需填任何数据，菜品在使用时自行输入。
-          files: ${{ steps.buildozer.outputs.filename }}
+          files: bin/*.apk
           generate_release_notes: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
