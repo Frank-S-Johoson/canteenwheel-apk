@@ -221,13 +221,8 @@ class TarotCard(Scatter):
             font_size=sp(30), bold=True, color=XIDIAN_RED,
             size_hint=(None, None),
         )
-        self.foot_label = Label(
-            text="食堂 · 楼层 · 窗口", halign="center", valign="middle",
-            font_size=sp(9), color=CARD_INK,
-            size_hint=(None, None),
-        )
         for w in (self.corner, self.cafe_label, self.floor_label,
-                  self.window_label, self.foot_label):
+                  self.window_label):
             self.add_widget(w)
         self.bind(size=self._layout, pos=self._layout)
         self._layout()
@@ -248,13 +243,12 @@ class TarotCard(Scatter):
         self._border.rectangle = (0, 0, w, h)
         self._inner.rectangle = (pad, pad, w - 2 * pad, h - 2 * pad)
 
-        # 五个互不重叠的纵向分区（自上而下）
+        # 四个互不重叠的纵向分区（自上而下，底部不再放说明小字）
         bands = [
             (self.corner,       0.78, 0.16, dp(6)),
             (self.cafe_label,   0.64, 0.13, dp(4)),
             (self.floor_label,  0.51, 0.12, dp(4)),
-            (self.window_label, 0.26, 0.24, dp(2)),
-            (self.foot_label,   0.09, 0.11, dp(2)),
+            (self.window_label, 0.22, 0.28, dp(2)),
         ]
         for widget, y_frac, h_frac, side in bands:
             widget.pos = (side, h * y_frac)
