@@ -75,8 +75,8 @@ jobs:
       - name: Cache Buildozer global dir
         uses: actions/cache@v4
         with:
-          path: .buildozer_global
-          key: buildozer-global-${{ hashFiles('buildozer.spec') }}
+          path: ~/.buildozer
+          key: buildozer-home-v2-${{ hashFiles('buildozer.spec') }}
 
       # ⑥ 执行打包（日志落盘，失败时把错误关键行发布成公开 Issue 供诊断）
       - name: Build APK with Buildozer
@@ -110,9 +110,10 @@ jobs:
             const clean = log.replace(/\u001b\[[0-9;]*m/g, '');
             const lines = clean.split('\n');
             const errors = lines.filter(l =>
-              /error:|Error:|ERROR:|Traceback|Command failed|No such file|not found/i.test(l)
-            ).slice(-40).join('\n').slice(0, 8000);
-            const tail = lines.slice(-30).join('\n').slice(0, 4000);
+              l.length < 600 &&
+              /error:|Error:|ERROR:|Traceback|Command failed|ErrorReturnCode|No such file|cannot find|undefined reference|collect2|ld returned|make.*\*\*\*|Build failed|failed to|Permission denied/i.test(l)
+            ).slice(-80).join('\n').slice(0, 12000);
+            const tail = lines.filter(l => l.length < 400).slice(-30).join('\n').slice(0, 4000);
             const body = '```\n' + errors + '\n----TAIL----\n' + tail + '\n```';
             await github.rest.issues.create({
               owner: context.repo.owner,
