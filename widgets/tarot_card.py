@@ -2,19 +2,24 @@
 """
 tarot_card.py —— 塔罗牌抽取动画控件
 
-修正要点（v1.0.3）：
-  - 卡牌按固定宽高比 0.62 计算尺寸，不再是"按舞台宽取宽、按舞台高取高"的细长条；
-  - 卡片基类改用 Scatter，scale / rotation 才是真实变换属性；
-    原先用 FloatLayout 动画 scale_x（不存在的属性）会在 Animation.start 抛异常导致闪退；
-  - 翻面用 width 收缩/展开（2D 模拟沿 X 轴翻转），不依赖不存在的 scale_x；
-  - 纸面与文字统一用控件自身局部坐标绘制，避免位置错乱重叠；
+v1.0.4 要点：
+  - 牌背使用联网下载的公有领域无水印塔罗牌背（Grimaud 1898 红绿格纹），
+    构建期随包打入 assets/card_back.jpg，运行时完全离线；
+  - 正面与背面同色系：米白纸面 + 同源淡格纹底纹 + 西电红/蓝/墨绿文字，
+    牌背贴图与正面底纹共用同一个纹理，色调一致；
+  - 所有贴图按 "cover" 方式居中裁剪缩放（计算 tex_coords），不变形、不留白；
+  - 卡片基类 Scatter，翻面用 width 收缩/展开，不存在 scale_x 动画；
   - 保留 Scatter 手势（可拖拽/旋转舞台），不绘制任何转轴或准星图形。
 """
 
+import os
+
 from kivy.clock import Clock
+from kivy.core.image import Image as CoreImage
+from kivy.resources import resource_find
 from kivy.uix.scatter import Scatter
 from kivy.uix.label import Label
-from kivy.graphics import Color, RoundedRectangle, Line
+from kivy.graphics import Color, RoundedRectangle, Rectangle, Line
 from kivy.animation import Animation
 from kivy.metrics import dp, sp
 from kivy.properties import StringProperty
@@ -27,31 +32,103 @@ from core.theme import (
 # 标准塔罗牌宽高比约 0.62（宽 / 高）
 CARD_RATIO = 0.62
 
+# 与牌背格纹图一致的纸面/墨色（米白 #F4EFE2、墨绿灰）
+CARD_PAPER = (0.957, 0.937, 0.886, 1)
+CARD_INK = (0.20, 0.26, 0.24, 1)
+
+_CARD_TEXTURE = None
+
+
+def _card_back_path():
+    """定位随包牌背贴图；安卓上 __file__ 指向解压后的 app 目录。"""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidate = os.path.join(here, "assets", "card_back.jpg")
+    if os.path.exists(candidate):
+        return candidate
+    return resource_find("assets/card_back.jpg") or resource_find("card_back.jpg")
+
+
+def card_texture():
+    """加载并缓存牌背贴图纹理（只翻转一次，避免上下颠倒）。"""
+    global _CARD_TEXTURE
+    if _CARD_TEXTURE is not None:
+        return _CARD_TEXTURE
+    path = _card_back_path()
+    if not path:
+        return None
+    try:
+        tex = CoreImage(path).texture
+        try:
+            tex.flip_vertical()   # 与 Kivy Image 显示方向一致
+        except Exception:
+            pass
+        _CARD_TEXTURE = tex
+    except Exception:
+        _CARD_TEXTURE = None
+    return _CARD_TEXTURE
+
+
+def cover_texcoords(tex, w, h):
+    """
+    计算 "cover" 裁剪的 UV：等比放大贴图铺满 (w, h)，居中裁掉多余部分。
+
+    兼容 POT 纹理（uvsize < 1，即有效图像只占纹理一部分）。
+    Kivy Rectangle.tex_coords 顺序为 (TL, TR, BR, BL) 的 (u, v)。
+    """
+    if tex is None or w <= 0 or h <= 0:
+        return None
+    try:
+        # Kivy 2.3 里 uvsize 是 tuple 属性，部分版本是方法，两者都兼容
+        us = tex.uvsize
+        if callable(us):
+            us = us()
+        uw, uv = us
+        tw, th = tex.size
+    except Exception:
+        return None
+    if tw <= 0 or th <= 0 or uw <= 0 or uv <= 0:
+        return None
+
+    img_ratio = (tw * uw) / float(th * uv)
+    box_ratio = w / float(h)
+    u0, u1, v0, v1 = 0.0, uw, 0.0, uv
+    if img_ratio > box_ratio:
+        # 贴图更宽 -> 左右各裁去一部分
+        keep = box_ratio / img_ratio
+        u0 = uw * (1.0 - keep) / 2.0
+        u1 = uw - u0
+    else:
+        # 贴图更高 -> 上下各裁去一部分
+        keep = img_ratio / box_ratio
+        v0 = uv * (1.0 - keep) / 2.0
+        v1 = uv - v0
+    return (u0, v1, u1, v1, u1, v0, u0, v0)
+
 
 class CardBack(Scatter):
-    """牌背：深蓝纸面 + 西电红描边，无转轴图形。"""
+    """牌背：真实塔罗牌背贴图 + 西电红描边，无转轴图形。"""
 
     def __init__(self, **kwargs):
         super().__init__(
             do_rotation=False, do_scale=False, do_translation=False,
             auto_bring_to_front=False, **kwargs
         )
+        tex = card_texture()
         with self.canvas.before:
             Color(0, 0, 0, 0.22)
             self._shadow = RoundedRectangle(radius=[dp(10)])
-            Color(*XIDIAN_BLUE)
-            self._paper = RoundedRectangle(radius=[dp(10)])
+            if tex is not None:
+                Color(1, 1, 1, 1)
+                self._face = Rectangle(texture=tex)
+            else:
+                # 贴图缺失时的兜底纸面（同色系米白）
+                Color(*CARD_PAPER)
+                self._face = RoundedRectangle(radius=[dp(10)])
             Color(*XIDIAN_RED[:3], 0.9)
-            self._border = Line(width=dp(2), radius=[dp(10)])
-            Color(1, 1, 1, 0.20)
-            self._inner = Line(width=1, radius=[dp(7)])
-        self.hint = Label(
-            text="？", font_size=sp(30), bold=True,
-            color=(1, 1, 1, 0.85), size_hint=(None, None),
-            halign="center", valign="middle",
-        )
-        self.add_widget(self.hint)
-        self.bind(size=self._layout)
+            self._border = Line(width=dp(2))
+            Color(1, 1, 1, 0.35)
+            self._inner = Line(width=1)
+        self.bind(size=self._layout, pos=self._layout)
         self._layout()
 
     def _layout(self, *args):
@@ -59,17 +136,19 @@ class CardBack(Scatter):
         pad = dp(7)
         self._shadow.pos = (dp(4), -dp(6))
         self._shadow.size = (w, h)
-        self._paper.pos = (0, 0)
-        self._paper.size = (w, h)
+        self._face.pos = (0, 0)
+        self._face.size = (w, h)
+        if isinstance(self._face, Rectangle) and not isinstance(
+                self._face, RoundedRectangle):
+            coords = cover_texcoords(self._face.texture, w, h)
+            if coords:
+                self._face.tex_coords = coords
         self._border.rectangle = (0, 0, w, h)
         self._inner.rectangle = (pad, pad, w - 2 * pad, h - 2 * pad)
-        self.hint.pos = (0, 0)
-        self.hint.size = (w, h)
-        self.hint.text_size = (w, h)
 
 
 class TarotCard(Scatter):
-    """牌面：带纸面实体的正面，信息按纵向分区排布，互不重叠。"""
+    """牌面：米白纸面 + 同源淡格纹底纹，信息按纵向分区排布，互不重叠。"""
 
     cafeteria = StringProperty("")
     floor_text = StringProperty("")
@@ -91,15 +170,23 @@ class TarotCard(Scatter):
         self._build_face()
 
     def _build_face(self):
+        tex = card_texture()
         with self.canvas.before:
             Color(0, 0, 0, 0.22)
             self._shadow = RoundedRectangle(radius=[dp(10)])
-            Color(1, 1, 1, 1)
+            # 米白纸面：与牌背格纹底同色
+            Color(*CARD_PAPER)
             self._paper = RoundedRectangle(radius=[dp(10)])
+            # 同源淡格纹底纹，使正反面色调/纹理一致
+            if tex is not None:
+                Color(1, 1, 1, 0.13)
+                self._pattern = Rectangle(texture=tex)
+            else:
+                self._pattern = None
             Color(*XIDIAN_RED[:3], 0.9)
-            self._border = Line(width=dp(2), radius=[dp(10)])
-            Color(*XIDIAN_BLUE[:3], 0.30)
-            self._inner = Line(width=1, radius=[dp(7)])
+            self._border = Line(width=dp(2))
+            Color(*CARD_INK[:3], 0.35)
+            self._inner = Line(width=1)
 
         self.corner = Label(
             text=f"{self.rank}\n{self.suit}", halign="left", valign="top",
@@ -123,13 +210,13 @@ class TarotCard(Scatter):
         )
         self.foot_label = Label(
             text="食堂 · 楼层 · 窗口", halign="center", valign="middle",
-            font_size=sp(9), color=(0.45, 0.48, 0.52, 1),
+            font_size=sp(9), color=CARD_INK,
             size_hint=(None, None),
         )
         for w in (self.corner, self.cafe_label, self.floor_label,
                   self.window_label, self.foot_label):
             self.add_widget(w)
-        self.bind(size=self._layout)
+        self.bind(size=self._layout, pos=self._layout)
         self._layout()
 
     def _layout(self, *args):
@@ -139,6 +226,12 @@ class TarotCard(Scatter):
         self._shadow.size = (w, h)
         self._paper.pos = (0, 0)
         self._paper.size = (w, h)
+        if self._pattern is not None:
+            self._pattern.pos = (0, 0)
+            self._pattern.size = (w, h)
+            coords = cover_texcoords(self._pattern.texture, w, h)
+            if coords:
+                self._pattern.tex_coords = coords
         self._border.rectangle = (0, 0, w, h)
         self._inner.rectangle = (pad, pad, w - 2 * pad, h - 2 * pad)
 

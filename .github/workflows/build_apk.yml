@@ -89,31 +89,42 @@ jobs:
             -o assets/fonts/NotoSansCJKsc-Regular.otf
           ls -lh assets/fonts/
 
-      # ④d 生成默认主页背景贴图（纯 Python 写 PNG，无需额外依赖）
-      - name: Generate default background image
+      # ④d 解码随包默认图（仓库只存 b64 文本，构建期还原二进制）
+      #    wallpaper.jpg = 主页壁纸(图1)、tip_bg.jpg = 小贴士(图2)、
+      #    side_bg.jpg = 侧边栏(图3)、card_back.jpg = 塔罗牌背兜底
+      - name: Decode bundled default images
         run: |
           mkdir -p assets
+          for name in wallpaper.jpg tip_bg.jpg side_bg.jpg card_back.jpg; do
+            base64 -d "assets/$name.b64" > "assets/$name"
+          done
+          ls -lh assets/*.jpg
+
+      # ④e 联网下载无水印塔罗牌背：Grimaud 1898 红绿格纹牌背，
+      #    Wikimedia Commons 公有领域（PD-old），500px 标准缩略图。
+      #    下载成功则覆盖兜底图；失败时沿用仓库内同一张图的压缩版，
+      #    保证构建不被网络波动打断。
+      - name: Download watermark-free tarot card back
+        run: |
+          curl -L --fail --retry 3 --retry-delay 2 --max-time 60 \
+            "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8e/Tarot_nouveau_-_Grimaud_-_1898_-_Back_side.jpg/500px-Tarot_nouveau_-_Grimaud_-_1898_-_Back_side.jpg" \
+            -o /tmp/card_back_dl.jpg || true
           python - <<'PY'
-          import struct, zlib
-          W, H = 720, 1280
-          rows = []
-          for y in range(H):
-              t = y / (H - 1)
-              r = int(238 - 12 * t)
-              g = int(241 - 7 * t)
-              b = int(245 - t)
-              rows.append(bytes([0]) + bytes([r, g, b]) * W)
-          raw = b''.join(rows)
-          def chunk(tag, data):
-              return (struct.pack('>I', len(data)) + tag + data +
-                      struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff))
-          png = (b'\x89PNG\r\n\x1a\n' +
-                 chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 2, 0, 0, 0)) +
-                 chunk(b'IDAT', zlib.compress(raw, 9)) +
-                 chunk(b'IEND', b''))
-          open('assets/default_bg.png', 'wb').write(png)
+          import os
+          p = '/tmp/card_back_dl.jpg'
+          if os.path.exists(p) and os.path.getsize(p) > 10000:
+              with open(p, 'rb') as f:
+                  head = f.read(3)
+              if head == b'\xff\xd8\xff':
+                  os.replace(p, 'assets/card_back.jpg')
+                  print('Downloaded tarot back applied:',
+                        os.path.getsize('assets/card_back.jpg'))
+              else:
+                  print('Downloaded file is not JPEG; keeping bundled fallback')
+          else:
+              print('Download failed; keeping bundled fallback')
           PY
-          ls -lh assets/default_bg.png
+          ls -lh assets/card_back.jpg
 
       # ⑤ 缓存 SDK/NDK（加速二次构建）
       - name: Cache Buildozer global dir
@@ -187,17 +198,18 @@ jobs:
       - name: Publish APK to Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.3
-          name: 食堂吃什么·塔罗转盘 v1.0.3（安卓 APK）
+          tag_name: v1.0.4
+          name: 食堂吃什么·塔罗转盘 v1.0.4（安卓 APK）
           body: |
             ## 食堂吃什么 · 塔罗转盘（人工智能导论大作业）
             西电红蓝主题 · iOS 毛玻璃仿真 · 三张牌背翻面动画 · 完全离线
 
-            v1.0.3：
-            - 修复卡牌比例：按固定宽高比 0.62 计算，不再是细长条
-            - 修复点抽取闪退：卡片改用 Scatter，翻面用宽度动画，不再动画不存在的 scale_x 属性
-            - 修复相册权限误报：权限照申请但不再因旧权限被系统拒绝而拦截，直接打开系统相册
-            - 选图改用 ContentResolver + Bitmap 解码存入私有目录，不依赖已废弃的 _data 列
+            v1.0.4：
+            - 牌背改用联网下载的公有领域无水印塔罗牌背（Grimaud 1898 红绿格纹，Wikimedia Commons），构建期随包打入，运行时离线
+            - 正面与背面同色系：米白纸面 + 同源淡格纹底纹 + 西电红/蓝/墨绿文字
+            - 修复换背景误报：p4a 的 android.activity 无 startActivityForResult，改用 android.mActivity 启动相册；权限申请隔离，不再被"仅安卓可用"错误拦截
+            - 健康小贴士标题精简为「健康小贴士」
+            - 三处默认贴图：主页壁纸(图1)、小贴士(图2)、侧边栏(图3)，全部 cover 等比缩放居中裁剪
 
             ### 安装
             下载下方 `.apk` 传到安卓手机，允许「安装未知来源应用」后安装。

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # main.kv —— 手机自适应布局
 # 根为 FloatLayout：背景图不参与布局，内容 BoxLayout 才是真正的页面结构。
+# 所有默认图片统一用 fit_mode: 'cover' 做等比缩放 + 居中裁剪，不变形不留白。
 
 <Root>:
     orientation: 'vertical'
@@ -15,14 +16,14 @@
             pos: self.pos
             size: self.size
 
+    # 主页壁纸：默认图 1，用户可在"换背景"里替换
     Image:
         id: bg
-        source: ''
-        allow_stretch: True
-        keep_ratio: False
+        source: root.wallpaper_source
+        fit_mode: 'cover'
         size_hint: (1, 1)
         pos: (0, 0)
-        opacity: 0.85 if self.source else 0.0
+        opacity: 0.95 if self.source else 0.0
 
     BoxLayout:
         id: content
@@ -89,123 +90,134 @@
                     height: dp(32)
                     halign: 'center'
 
-            # ---------- 右：毛玻璃功能面板 ----------
-            ScrollView:
+            # ---------- 右：侧边栏（图 3 背景）+ 毛玻璃功能面板 ----------
+            FloatLayout:
                 size_hint: (0.48, 1)
-                bar_width: dp(4)
-                GlassPanel:
-                    id: side_panel
-                    orientation: 'vertical'
-                    size_hint_y: None
-                    height: self.minimum_height
-                    spacing: dp(8)
-                    padding: [dp(10), dp(10)]
-
-                    Label:
-                        text: '模式 / 收藏'
+                Image:
+                    id: side_bg
+                    source: root.side_bg_source
+                    fit_mode: 'cover'
+                    size_hint: (1, 1)
+                    pos: (0, 0)
+                    opacity: 1 if self.source else 0
+                ScrollView:
+                    size_hint: (1, 1)
+                    pos: (0, 0)
+                    bar_width: dp(4)
+                    GlassPanel:
+                        id: side_panel
+                        orientation: 'vertical'
+                        fill_color: (1, 1, 1, 0.55)
                         size_hint_y: None
-                        height: dp(24)
-                        bold: True
-                        font_size: sp(15)
-                        color: (0.1, 0.15, 0.25, 1)
+                        height: self.minimum_height
+                        spacing: dp(8)
+                        padding: [dp(10), dp(10)]
 
-                    Button:
-                        id: mode_btn
-                        text: root.mode_label
-                        size_hint_y: None
-                        height: dp(44)
-                        font_size: sp(14)
-                        background_color: (0, 65/255.0, 130/255.0, 1)
-                        on_press: root.toggle_mode()
+                        Label:
+                            text: '模式 / 收藏'
+                            size_hint_y: None
+                            height: dp(24)
+                            bold: True
+                            font_size: sp(15)
+                            color: (0.1, 0.15, 0.25, 1)
 
-                    Button:
-                        text: '★ 收藏/取消当前窗口'
-                        size_hint_y: None
-                        height: dp(44)
-                        font_size: sp(14)
-                        background_color: (0.95, 0.75, 0.15, 1)
-                        on_press: root.toggle_favorite_window()
-
-                    Button:
-                        text: '查看 / 编辑收藏列表'
-                        size_hint_y: None
-                        height: dp(44)
-                        font_size: sp(14)
-                        background_color: (0.25, 0.45, 0.70, 1)
-                        on_press: root.open_favorites()
-
-                    Label:
-                        text: '已收藏窗口：'
-                        size_hint_y: None
-                        height: dp(22)
-                        font_size: sp(13)
-                        color: (0.2, 0.2, 0.2, 1)
-
-                    Label:
-                        id: fav_label
-                        text: '\n'.join(root.favorite_windows) if root.favorite_windows else '（暂无）'
-                        size_hint_y: None
-                        height: max(dp(44), dp(20) * len(root.favorite_windows))
-                        font_size: sp(12)
-                        text_size: self.width, None
-                        valign: 'top'
-
-                    Label:
-                        text: '本窗口备注菜品：'
-                        size_hint_y: None
-                        height: dp(22)
-                        font_size: sp(13)
-                        color: (0.2, 0.2, 0.2, 1)
-
-                    Label:
-                        id: dish_label
-                        text: '\n'.join('• ' + d for d in root.dish_names) if root.dish_names else '（暂无）'
-                        size_hint_y: None
-                        height: max(dp(44), dp(20) * len(root.dish_names))
-                        font_size: sp(12)
-                        text_size: self.width, None
-                        valign: 'top'
-
-                    TextInput:
-                        id: dish_input
-                        hint_text: '输入自定义菜品名…'
-                        size_hint_y: None
-                        height: dp(44)
-                        font_size: sp(14)
-
-                    BoxLayout:
-                        orientation: 'horizontal'
-                        size_hint_y: None
-                        height: dp(44)
-                        spacing: dp(6)
                         Button:
-                            text: '＋新增菜品'
-                            font_size: sp(13)
-                            on_press: root.add_dish()
-                        Button:
-                            text: '－删除菜品'
-                            font_size: sp(13)
-                            on_press: root.delete_dish()
+                            id: mode_btn
+                            text: root.mode_label
+                            size_hint_y: None
+                            height: dp(44)
+                            font_size: sp(14)
+                            background_color: (0, 65/255.0, 130/255.0, 1)
+                            on_press: root.toggle_mode()
 
-                    BoxLayout:
-                        orientation: 'horizontal'
-                        size_hint_y: None
-                        height: dp(44)
-                        spacing: dp(6)
                         Button:
-                            text: '保存'
-                            font_size: sp(13)
-                            on_press: root.save_state()
-                        Button:
-                            text: '加载'
-                            font_size: sp(13)
-                            on_press: root.load_state()
-                        Button:
-                            text: '换背景'
-                            font_size: sp(13)
-                            on_press: root.change_background()
+                            text: '★ 收藏/取消当前窗口'
+                            size_hint_y: None
+                            height: dp(44)
+                            font_size: sp(14)
+                            background_color: (0.95, 0.75, 0.15, 1)
+                            on_press: root.toggle_favorite_window()
 
-        # ===== 便签 + 健康小贴士 =====
+                        Button:
+                            text: '查看 / 编辑收藏列表'
+                            size_hint_y: None
+                            height: dp(44)
+                            font_size: sp(14)
+                            background_color: (0.25, 0.45, 0.70, 1)
+                            on_press: root.open_favorites()
+
+                        Label:
+                            text: '已收藏窗口：'
+                            size_hint_y: None
+                            height: dp(22)
+                            font_size: sp(13)
+                            color: (0.2, 0.2, 0.2, 1)
+
+                        Label:
+                            id: fav_label
+                            text: '\n'.join(root.favorite_windows) if root.favorite_windows else '（暂无）'
+                            size_hint_y: None
+                            height: max(dp(44), dp(20) * len(root.favorite_windows))
+                            font_size: sp(12)
+                            text_size: self.width, None
+                            valign: 'top'
+
+                        Label:
+                            text: '本窗口备注菜品：'
+                            size_hint_y: None
+                            height: dp(22)
+                            font_size: sp(13)
+                            color: (0.2, 0.2, 0.2, 1)
+
+                        Label:
+                            id: dish_label
+                            text: '\n'.join('• ' + d for d in root.dish_names) if root.dish_names else '（暂无）'
+                            size_hint_y: None
+                            height: max(dp(44), dp(20) * len(root.dish_names))
+                            font_size: sp(12)
+                            text_size: self.width, None
+                            valign: 'top'
+
+                        TextInput:
+                            id: dish_input
+                            hint_text: '输入自定义菜品名…'
+                            size_hint_y: None
+                            height: dp(44)
+                            font_size: sp(14)
+
+                        BoxLayout:
+                            orientation: 'horizontal'
+                            size_hint_y: None
+                            height: dp(44)
+                            spacing: dp(6)
+                            Button:
+                                text: '＋新增菜品'
+                                font_size: sp(13)
+                                on_press: root.add_dish()
+                            Button:
+                                text: '－删除菜品'
+                                font_size: sp(13)
+                                on_press: root.delete_dish()
+
+                        BoxLayout:
+                            orientation: 'horizontal'
+                            size_hint_y: None
+                            height: dp(44)
+                            spacing: dp(6)
+                            Button:
+                                text: '保存'
+                                font_size: sp(13)
+                                on_press: root.save_state()
+                            Button:
+                                text: '加载'
+                                font_size: sp(13)
+                                on_press: root.load_state()
+                            Button:
+                                text: '换背景'
+                                font_size: sp(13)
+                                on_press: root.change_background()
+
+        # ===== 便签 + 健康小贴士（图 2 背景）=====
         BoxLayout:
             orientation: 'horizontal'
             size_hint: (1, None)
@@ -217,22 +229,33 @@
                 id: note_pad
                 size_hint: (0.5, 1)
 
-            GlassPanel:
-                orientation: 'vertical'
+            FloatLayout:
                 size_hint: (0.5, 1)
-                padding: [dp(10), dp(8)]
-                Label:
-                    text: '健康小贴士（自动生成 · 自动播放）'
-                    size_hint_y: None
-                    height: dp(30)
-                    font_size: sp(13)
-                    bold: True
-                    color: (1, 1, 1, 1)
-                Label:
-                    id: tip_label
-                    text: root.tip_text
-                    font_size: sp(13)
-                    color: (1, 1, 1, 1)
-                    text_size: self.width, None
-                    valign: 'middle'
-                    halign: 'left'
+                Image:
+                    id: tip_bg
+                    source: root.tip_bg_source
+                    fit_mode: 'cover'
+                    size_hint: (1, 1)
+                    pos: (0, 0)
+                    opacity: 0.9 if self.source else 0
+                GlassPanel:
+                    orientation: 'vertical'
+                    size_hint: (1, 1)
+                    pos: (0, 0)
+                    fill_color: (1, 1, 1, 0.55)
+                    padding: [dp(10), dp(8)]
+                    Label:
+                        text: '健康小贴士'
+                        size_hint_y: None
+                        height: dp(30)
+                        font_size: sp(13)
+                        bold: True
+                        color: (0, 65/255.0, 130/255.0, 1)
+                    Label:
+                        id: tip_label
+                        text: root.tip_text
+                        font_size: sp(13)
+                        color: (0.11, 0.13, 0.16, 1)
+                        text_size: self.width, None
+                        valign: 'middle'
+                        halign: 'left'

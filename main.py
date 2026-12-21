@@ -13,6 +13,7 @@ from kivy.factory import Factory
 from kivy.lang import Builder
 from kivy.properties import StringProperty, ListProperty, ObjectProperty
 from kivy.resources import resource_add_path
+from kivy.utils import platform
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.popup import Popup
 
@@ -29,6 +30,12 @@ from widgets.favorite_editor import FavoriteEditor
 
 def _app_dir():
     return os.path.dirname(os.path.abspath(__file__))
+
+
+def _asset(name):
+    """随包资源绝对路径；不存在时返回空串（KV 里 Image 会自动隐藏）。"""
+    path = os.path.join(_app_dir(), "assets", name)
+    return path if os.path.exists(path) else ""
 
 
 def _register_cjk_font():
@@ -64,6 +71,9 @@ class MainScreen(FloatLayout):
     dish_names = ListProperty([])
     favorite_windows = ListProperty([])
     tip_text = StringProperty("")
+    wallpaper_source = StringProperty("")
+    tip_bg_source = StringProperty("")
+    side_bg_source = StringProperty("")
     current_window = ObjectProperty(None, allownone=True)
 
     def __init__(self, **kwargs):
@@ -76,10 +86,13 @@ class MainScreen(FloatLayout):
         self.drawer.set_mode(state.get("mode", MODE_RANDOM))
         self._apply_mode_label()
 
-        # 默认贴图：先设内置背景，再用用户保存的背景覆盖
-        default_bg = os.path.join(_app_dir(), "assets", "default_bg.png")
-        if os.path.exists(default_bg):
-            self.ids.bg.source = default_bg
+        # 三处默认贴图：主页壁纸(图1)、小贴士(图2)、侧边栏(图3)
+        # 均为 cover 等比缩放居中裁剪，在 KV 里统一用 fit_mode 处理
+        self.wallpaper_source = _asset("wallpaper.jpg")
+        self.tip_bg_source = _asset("tip_bg.jpg")
+        self.side_bg_source = _asset("side_bg.jpg")
+
+        # 用户保存过的背景优先覆盖主页壁纸
         self.background_path = state.get("background", "")
         if self.background_path and os.path.exists(self.background_path):
             self.ids.bg.source = self.background_path
@@ -207,43 +220,81 @@ class MainScreen(FloatLayout):
 
     def change_background(self):
         """
-        申请相册权限并直接打开系统相册。
+        申请相册权限并直接打开系统相册 / 文件选择器。
 
-        注意：ACTION_PICK 由系统图库返回 content:// Uri 并附带临时读权限，
-        本身不依赖 READ 权限；而 READ_EXTERNAL_STORAGE 在 Android 13+ 已被
-        系统直接拒绝（maxSdkVersion=32），若用 all(grants) 判断会误报"未授权"。
-        因此这里权限照申请，但无论回调结果都打开相册。
+        修复 v1.0.3 的误报：p4a 的 `android.activity` 模块并没有
+        `startActivityForResult`，调用它会抛 AttributeError，被外层
+        try/except 捕获后被错误提示成"相册功能仅在安卓设备可用"。
+        正确做法是用 `android.mActivity`（真实 Activity）启动 Intent。
+
+        另外权限申请单独隔离：ACTION_PICK / ACTION_OPEN_DOCUMENT 返回的
+        content:// Uri 自带临时读权限，本身不依赖 READ 权限；
+        READ_EXTERNAL_STORAGE 在 Android 13+ 会被系统直接拒绝，
+        绝不能用 all(grants) 或让权限异常阻断打开相册。
         """
+        if platform != "android":
+            self.status = "换背景需在安卓设备上使用（桌面端仅预览）"
+            return
+
+        try:
+            self._bind_picker_once()
+        except Exception as exc:
+            self.status = f"绑定相册回调失败：{type(exc).__name__}: {exc}"
+            return
+
+        # 权限照申请，但失败/被拒绝都不影响后续打开相册
         try:
             from android.permissions import request_permissions, Permission
-            self._bind_picker_once()
-            perms = []
-            for name in ("READ_MEDIA_IMAGES", "READ_EXTERNAL_STORAGE"):
-                perm = getattr(Permission, name, None)
-                if perm:
-                    perms.append(perm)
-            request_permissions(perms, self._on_permission_result)
+            request_permissions(
+                [Permission.READ_MEDIA_IMAGES], self._on_permission_result
+            )
+        except Exception as exc:
+            self.status = f"权限申请跳过（不影响选图）：{type(exc).__name__}"
+
+        try:
             self._open_gallery()
             self.status = "正在打开相册…"
         except Exception as exc:
-            self.status = f"相册功能仅在安卓设备可用（{type(exc).__name__}）"
+            self.status = f"打开相册失败：{type(exc).__name__}: {exc}"
 
     def _bind_picker_once(self):
         from android import activity
-        activity.unbind(on_activity_result=self._on_pick_result)
+        try:
+            activity.unbind(on_activity_result=self._on_pick_result)
+        except Exception:
+            pass
         activity.bind(on_activity_result=self._on_pick_result)
 
     def _on_permission_result(self, permissions, grants):
         # 不再因部分权限被系统拒绝而拦截相册；仅记录，不影响打开
         pass
 
+    def _activity(self):
+        """拿到真实的 Android Activity，用于 startActivityForResult。"""
+        from jnius import autoclass
+        try:
+            from android import mActivity
+            if mActivity is not None:
+                return mActivity
+        except Exception:
+            pass
+        return autoclass("org.kivy.android.PythonActivity").mActivity
+
     def _open_gallery(self):
-        from android import activity
         from jnius import autoclass
         Intent = autoclass("android.content.Intent")
-        intent = Intent(Intent.ACTION_PICK)
-        intent.setType("image/*")
-        activity.startActivityForResult(intent, 1001)
+        act = self._activity()
+
+        # 优先系统相册；部分国产 ROM 相册入口受限时退回 SAF 文件选择器
+        try:
+            intent = Intent(Intent.ACTION_PICK)
+            intent.setType("image/*")
+            act.startActivityForResult(intent, 1001)
+        except Exception:
+            intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            intent.addCategory(Intent.CATEGORY_OPENABLE)
+            intent.setType("image/*")
+            act.startActivityForResult(intent, 1001)
 
     def _on_pick_result(self, requestCode, resultCode, intent):
         if requestCode != 1001 or resultCode != -1 or intent is None:
@@ -251,7 +302,7 @@ class MainScreen(FloatLayout):
         try:
             from jnius import autoclass
             uri = intent.getData()
-            context = autoclass("org.kivy.android.PythonActivity").mActivity
+            context = self._activity()
             out = os.path.join(App.get_running_app().user_data_dir,
                                "bg_selected.png")
 
