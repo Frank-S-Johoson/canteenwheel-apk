@@ -13,7 +13,6 @@ from kivy.factory import Factory
 from kivy.lang import Builder
 from kivy.properties import StringProperty, ListProperty, ObjectProperty
 from kivy.resources import resource_add_path
-from kivy.utils import platform
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.popup import Popup
 
@@ -86,16 +85,12 @@ class MainScreen(FloatLayout):
         self.drawer.set_mode(state.get("mode", MODE_RANDOM))
         self._apply_mode_label()
 
-        # 三处默认贴图：主页壁纸(图1)、小贴士(图2)、侧边栏(图3)
-        # 均为 cover 等比缩放居中裁剪，在 KV 里统一用 fit_mode 处理
+        # 定死的三处默认贴图：主页壁纸(图1)、小贴士(图2)、侧边栏(图3)
+        # 均为 cover 等比缩放居中裁剪，在 KV 里统一用 fit_mode 处理；
+        # 换背景功能已阉割，不再读取 state 里残留的 background 路径。
         self.wallpaper_source = _asset("wallpaper.jpg")
         self.tip_bg_source = _asset("tip_bg.jpg")
         self.side_bg_source = _asset("side_bg.jpg")
-
-        # 用户保存过的背景优先覆盖主页壁纸
-        self.background_path = state.get("background", "")
-        if self.background_path and os.path.exists(self.background_path):
-            self.ids.bg.source = self.background_path
 
         self.tips = generate_tips(99)
         self._tip_index = 0
@@ -206,10 +201,10 @@ class MainScreen(FloatLayout):
         self.save_state()
 
     # ------------------------------------------------------------------
-    # 保存 / 背景 / 小贴士
+    # 保存 / 小贴士
     # ------------------------------------------------------------------
     def save_state(self):
-        self.storage.save(self.canteens, self.drawer.mode, self.background_path)
+        self.storage.save(self.canteens, self.drawer.mode, "")
 
     def load_state(self):
         state = self.storage.load(self.canteens)
@@ -217,136 +212,6 @@ class MainScreen(FloatLayout):
         self._apply_mode_label()
         self._refresh_favorite_list()
         self.status = "已从本地加载状态"
-
-    def change_background(self):
-        """
-        申请相册权限并直接打开系统相册 / 文件选择器。
-
-        修复 v1.0.3 的误报：p4a 的 `android.activity` 模块并没有
-        `startActivityForResult`，调用它会抛 AttributeError，被外层
-        try/except 捕获后被错误提示成"相册功能仅在安卓设备可用"。
-        正确做法是用 `android.mActivity`（真实 Activity）启动 Intent。
-
-        另外权限申请单独隔离：ACTION_PICK / ACTION_OPEN_DOCUMENT 返回的
-        content:// Uri 自带临时读权限，本身不依赖 READ 权限；
-        READ_EXTERNAL_STORAGE 在 Android 13+ 会被系统直接拒绝，
-        绝不能用 all(grants) 或让权限异常阻断打开相册。
-        """
-        if platform != "android":
-            self.status = "换背景需在安卓设备上使用（桌面端仅预览）"
-            return
-
-        try:
-            self._bind_picker_once()
-        except Exception as exc:
-            self.status = f"绑定相册回调失败：{type(exc).__name__}: {exc}"
-            return
-
-        # 权限照申请，但失败/被拒绝都不影响后续打开相册
-        try:
-            from android.permissions import request_permissions, Permission
-            request_permissions(
-                [Permission.READ_MEDIA_IMAGES], self._on_permission_result
-            )
-        except Exception as exc:
-            self.status = f"权限申请跳过（不影响选图）：{type(exc).__name__}"
-
-        try:
-            self._open_gallery()
-            self.status = "正在打开相册…"
-        except Exception as exc:
-            self.status = f"打开相册失败：{type(exc).__name__}: {exc}"
-
-    def _bind_picker_once(self):
-        from android import activity
-        try:
-            activity.unbind(on_activity_result=self._on_pick_result)
-        except Exception:
-            pass
-        activity.bind(on_activity_result=self._on_pick_result)
-
-    def _on_permission_result(self, permissions, grants):
-        # 不再因部分权限被系统拒绝而拦截相册；仅记录，不影响打开
-        pass
-
-    def _activity(self):
-        """拿到真实的 Android Activity，用于 startActivityForResult。"""
-        from jnius import autoclass
-        try:
-            from android import mActivity
-            if mActivity is not None:
-                return mActivity
-        except Exception:
-            pass
-        return autoclass("org.kivy.android.PythonActivity").mActivity
-
-    def _open_gallery(self):
-        from jnius import autoclass
-        Intent = autoclass("android.content.Intent")
-        act = self._activity()
-
-        # 优先系统相册；部分国产 ROM 相册入口受限时退回 SAF 文件选择器
-        try:
-            intent = Intent(Intent.ACTION_PICK)
-            intent.setType("image/*")
-            act.startActivityForResult(intent, 1001)
-        except Exception:
-            intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-            intent.addCategory(Intent.CATEGORY_OPENABLE)
-            intent.setType("image/*")
-            act.startActivityForResult(intent, 1001)
-
-    def _on_pick_result(self, requestCode, resultCode, intent):
-        if requestCode != 1001 or resultCode != -1 or intent is None:
-            return
-        try:
-            from jnius import autoclass
-            uri = intent.getData()
-            context = self._activity()
-            out = os.path.join(App.get_running_app().user_data_dir,
-                               "bg_selected.png")
-
-            # 首选：通过 ContentResolver 打开流 -> Bitmap 解码 -> 存到应用私有目录。
-            # 这样不依赖已被废弃的 MediaStore _data 列，也不需要存储权限。
-            stream = context.getContentResolver().openInputStream(uri)
-            if stream is not None:
-                BitmapFactory = autoclass("android.graphics.BitmapFactory")
-                Options = autoclass("android.graphics.BitmapFactory$Options")
-                opt = Options()
-                opt.inSampleSize = 2          # 降采样，避免大图 OOM
-                bitmap = BitmapFactory.decodeStream(stream, None, opt)
-                stream.close()
-                if bitmap is not None:
-                    CompressFormat = autoclass(
-                        "android.graphics.Bitmap$CompressFormat"
-                    )
-                    fos = autoclass("java.io.FileOutputStream")(out)
-                    bitmap.compress(CompressFormat.PNG, 90, fos)
-                    fos.flush()
-                    fos.close()
-                    bitmap.recycle()
-                    self._apply_background(out)
-                    return
-
-            # 兜底：老设备可查询 _data 列得到真实路径
-            cursor = context.getContentResolver().query(
-                uri, ["_data"], None, None, None
-            )
-            if cursor and cursor.moveToFirst():
-                path = cursor.getString(cursor.getColumnIndex("_data"))
-                cursor.close()
-                if path and os.path.exists(path):
-                    self._apply_background(path)
-                    return
-            self.status = "未能读取所选图片，请换一张试试"
-        except Exception as exc:
-            self.status = f"读取图片失败：{exc}"
-
-    def _apply_background(self, path):
-        self.background_path = path
-        self.ids.bg.source = path
-        self.storage.save(self.canteens, self.drawer.mode, path)
-        self.status = "主页背景已更换"
 
     def _show_next_tip(self):
         if not self.tips:

@@ -58,27 +58,58 @@
             spacing: dp(8)
             size_hint: (1, 1)
 
-            # ---------- 左：上半屏牌阵 ----------
+            # ---------- 左：左上角框定的牌阵 + 圆角方格抽取键 ----------
             BoxLayout:
                 orientation: 'vertical'
                 size_hint: (0.52, 1)
                 spacing: dp(6)
 
-                TarotStage:
-                    id: tarot_stage
-                    size_hint: (1, 0.78)
-                    pos_hint: {'top': 1}
+                # 牌框：固定在左上角的一块区域，牌只在框内拖动且松手自动复位
+                FloatLayout:
+                    id: card_frame
+                    size_hint: (1, 0.56)
+                    canvas.before:
+                        Color:
+                            rgba: (1, 1, 1, 0.16)
+                        RoundedRectangle:
+                            pos: self.pos
+                            size: self.size
+                            radius: [dp(16)]
+                        Color:
+                            rgba: (175/255.0, 33/255.0, 37/255.0, 0.8)
+                        Line:
+                            width: dp(1.6)
+                            rounded_rectangle: [self.x, self.y, self.width, self.height, dp(16)]
+                    TarotStage:
+                        id: tarot_stage
+                        size_hint: (1, 1)
+                        pos: (0, 0)
 
-                Button:
-                    id: draw_btn
-                    text: '抽取'
-                    font_size: sp(20)
-                    bold: True
+                # 抽取键：圆角方格（正方形 + 圆角），居中放置
+                AnchorLayout:
                     size_hint: (1, None)
-                    height: dp(56)
-                    background_color: (175/255.0, 33/255.0, 37/255.0, 1)
-                    color: (1, 1, 1, 1)
-                    on_press: root.do_draw()
+                    height: dp(104)
+                    anchor_x: 'center'
+                    anchor_y: 'center'
+                    Button:
+                        id: draw_btn
+                        text: '抽取'
+                        font_size: sp(20)
+                        bold: True
+                        size_hint: (None, None)
+                        size: (dp(96), dp(96))
+                        background_normal: ''
+                        background_down: ''
+                        background_color: (0, 0, 0, 0)
+                        color: (1, 1, 1, 1)
+                        canvas.before:
+                            Color:
+                                rgba: (0.72, 0.10, 0.12, 1) if self.state == 'down' else (175/255.0, 33/255.0, 37/255.0, 1)
+                            RoundedRectangle:
+                                pos: self.pos
+                                size: self.size
+                                radius: [dp(22)]
+                        on_press: root.do_draw()
 
                 Label:
                     id: result_label
@@ -89,6 +120,9 @@
                     size_hint: (1, None)
                     height: dp(32)
                     halign: 'center'
+
+                Widget:
+                    size_hint: (1, 1)
 
             # ---------- 右：侧边栏（图 3 背景）+ 毛玻璃功能面板 ----------
             FloatLayout:
@@ -212,10 +246,6 @@
                                 text: '加载'
                                 font_size: sp(13)
                                 on_press: root.load_state()
-                            Button:
-                                text: '换背景'
-                                font_size: sp(13)
-                                on_press: root.change_background()
 
         # ===== 便签 + 健康小贴士（图 2 背景）=====
         BoxLayout:

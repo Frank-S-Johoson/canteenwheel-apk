@@ -18,11 +18,12 @@ from kivy.clock import Clock
 from kivy.core.image import Image as CoreImage
 from kivy.resources import resource_find
 from kivy.uix.scatter import Scatter
+from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.label import Label
 from kivy.graphics import Color, RoundedRectangle, Rectangle, Line
 from kivy.animation import Animation
 from kivy.metrics import dp, sp
-from kivy.properties import StringProperty
+from kivy.properties import StringProperty, NumericProperty
 
 from core.theme import (
     XIDIAN_RED, XIDIAN_BLUE, TEXT_DARK,
@@ -249,18 +250,79 @@ class TarotCard(Scatter):
             widget.text_size = widget.size
 
 
-class TarotStage(Scatter):
-    """三张牌的舞台：可拖拽，动画时三背悬空、聚拢、翻面。"""
+class TarotStage(FloatLayout):
+    """
+    三张牌的舞台：被外层"牌框"框定在左上角，可在框内拖动、松手自动复位。
+
+    不再继承 Scatter：Scatter 的自由平移会连带影响父布局与动画定位。
+    这里用两个 NumericProperty (drag_x/drag_y) 承载受限偏移，
+    既方便 clamp 到框内，也方便用 Animation 平滑归零实现"自动复位"。
+    """
+
+    drag_x = NumericProperty(0)
+    drag_y = NumericProperty(0)
 
     def __init__(self, **kwargs):
-        super().__init__(
-            do_rotation=True, do_scale=True, do_translation=True,
-            auto_bring_to_front=False, **kwargs
-        )
+        super().__init__(**kwargs)
         self._backs = []
         self._front = None
-        self.bind(size=self._layout_children)
+        self._homes = []          # [(卡片, home_center_x, home_center_y, rotation, scale)]
+        self._animating = False   # 抽取动画期间禁用拖拽，避免与动画抢属性
+        self._touch_start = None
+        self._active_touch = None
+        self.bind(size=self._layout_children, drag_x=self._on_drag,
+                  drag_y=self._on_drag)
         self.show_three_backs()
+
+    # ---------- 框内拖动 / 自动复位 ----------
+    def _capture_home(self):
+        """记录每张牌的静止位姿，作为拖拽偏移与复位的基准。"""
+        self._homes = [
+            (card, card.center_x, card.center_y, card.rotation, card.scale)
+            for card in self.children
+        ]
+
+    def _on_drag(self, *args):
+        if self._animating:
+            return
+        for card, hx, hy, rot, sc in self._homes:
+            if card not in self.children:
+                continue
+            card.center_x = hx + self.drag_x
+            card.center_y = hy + self.drag_y
+            # 轻微跟随倾斜，给出"拿在手里"的力量感
+            card.rotation = rot + self.drag_x * 0.012
+
+    def on_touch_down(self, touch):
+        if super().on_touch_down(touch):
+            return True
+        if self._animating or not self.collide_point(*touch.pos):
+            return False
+        touch.grab(self)
+        self._active_touch = touch
+        self._touch_start = (touch.x, touch.y)
+        return True
+
+    def on_touch_move(self, touch):
+        if touch.grab_current is not self or self._animating:
+            return super().on_touch_move(touch)
+        sx, sy = self._touch_start
+        # 限制在框内的小幅位移，牌不会越出左上角框定区域
+        max_x, max_y = self.width * 0.08, self.height * 0.08
+        self.drag_x = max(-max_x, min(max_x, touch.x - sx))
+        self.drag_y = max(-max_y, min(max_y, touch.y - sy))
+        return True
+
+    def on_touch_up(self, touch):
+        if touch.grab_current is self:
+            touch.ungrab(self)
+            self._active_touch = None
+            self._touch_start = None
+            # 松手自动复位：偏移平滑归零，牌回到静止位姿
+            Animation(drag_x=0, drag_y=0, duration=0.5,
+                      transition="out_back").start(self)
+            return True
+        return super().on_touch_up(touch)
 
     # ---------- 基础布局 ----------
     def _card_size(self):
@@ -281,6 +343,8 @@ class TarotStage(Scatter):
         for card, (cx, cy) in zip(self._backs, self._base_centers()):
             card.size = (cw, ch)
             card.center = (cx, cy)
+        if not self._animating:
+            self._capture_home()
 
     def _clear(self):
         for w in list(self.children):
@@ -300,12 +364,15 @@ class TarotStage(Scatter):
             back.scale = 0.94
             self.add_widget(back)
             self._backs.append(back)
+        self._capture_home()
 
     # ---------- 抽取动画 ----------
     def play_draw(self, window, path, on_complete=None):
         """三背悬空 -> 拖拽聚拢 -> 一张翻面 -> 正面落定。"""
         self.show_three_backs()
-        Animation(scale=1, rotation=0, duration=0.18).start(self)
+        self._animating = True
+        self.drag_x = 0
+        self.drag_y = 0
         centers = self._base_centers()
 
         # 第一段：三张牌从下方被"甩"上来，带 out_back 力量感
@@ -388,9 +455,18 @@ class TarotStage(Scatter):
             center_y=self.height * 0.62, scale=1.04,
             duration=0.22, transition="out_elastic"
         )
-        if on_complete:
-            anim.bind(on_complete=lambda *_: on_complete())
+        anim.bind(on_complete=lambda *_: self._finish(on_complete))
         anim.start(front)
 
-    def reset_transform(self):
-        Animation(scale=1, rotation=0, duration=0.3).start(self)
+    def _finish(self, on_complete):
+        """动画结束：解除拖拽锁，重新记录静止位姿供复位使用。"""
+        self._animating = False
+        self._capture_home()
+        if on_complete:
+            on_complete()
+
+    def reset_cards(self):
+        """供外部/调试调用：立即复位到静止位姿。"""
+        self.drag_x = 0
+        self.drag_y = 0
+        self._capture_home()
