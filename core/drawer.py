@@ -23,17 +23,25 @@ class Drawer:
     def __init__(self, canteens):
         self.canteens = canteens
         self.mode = MODE_RANDOM
+        # 食堂范围限定："" 表示不限制；否则为某个食堂名（海棠/竹园/丁香）
+        self.canteen_filter = ""
 
     def set_mode(self, mode):
         if mode in (MODE_RANDOM, MODE_FAVORITE):
             self.mode = mode
 
+    def set_canteen_filter(self, name):
+        """只允许三个食堂之一参与抽取；传空值恢复不限制。"""
+        valid = {c.name for c in self.canteens}
+        self.canteen_filter = name if name in valid else ""
+
     def candidate_pool(self):
-        """根据当前模式返回候选窗口列表。"""
+        """按「食堂范围 -> 模式」两级过滤后返回候选窗口列表。"""
         pools = all_windows(self.canteens)
+        if self.canteen_filter:
+            pools = [w for w in pools if w.cafeteria == self.canteen_filter]
         if self.mode == MODE_FAVORITE:
-            fav = [w for w in pools if w.is_favorite]
-            return fav
+            pools = [w for w in pools if w.is_favorite]
         return pools
 
     def draw(self):

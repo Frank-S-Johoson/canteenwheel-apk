@@ -110,12 +110,18 @@
                         background_color: (0, 0, 0, 0)
                         color: (1, 1, 1, 1)
                         canvas.before:
+                            # 半透明磨砂红：能透出背后的壁纸，按下时略微加深
                             Color:
-                                rgba: (0.72, 0.10, 0.12, 1) if self.state == 'down' else (175/255.0, 33/255.0, 37/255.0, 1)
+                                rgba: (0.60, 0.08, 0.10, 0.72) if self.state == 'down' else (175/255.0, 33/255.0, 37/255.0, 0.46)
                             RoundedRectangle:
                                 pos: self.pos
                                 size: self.size
                                 radius: [dp(22)]
+                            Color:
+                                rgba: (1, 1, 1, 0.72)
+                            Line:
+                                width: dp(1.4)
+                                rounded_rectangle: [self.x, self.y, self.width, self.height, dp(22)]
                         on_press: root.do_draw()
 
                 Label:
@@ -187,7 +193,7 @@
                             on_press: root.toggle_favorite_window()
 
                         Button:
-                            text: '查看 / 编辑收藏列表'
+                            text: '查看 / 编辑 / 删除收藏'
                             size_hint_y: None
                             height: dp(44)
                             font_size: sp(14)
@@ -262,6 +268,48 @@
                                 text: '加载'
                                 font_size: sp(13)
                                 on_press: root.load_state()
+
+        # ===== 抽取范围：不限制 / 三食堂任选其一（便签备忘卡片上方）=====
+        BoxLayout:
+            orientation: 'horizontal'
+            size_hint: (1, None)
+            height: dp(50)
+            padding: [dp(8), dp(4), dp(8), dp(2)]
+            spacing: dp(5)
+            canvas.before:
+                Color:
+                    rgba: (1, 1, 1, 0.62)
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(12)]
+            Label:
+                text: '抽取范围'
+                size_hint: (None, 1)
+                width: dp(58)
+                font_size: sp(12)
+                bold: True
+                color: (0, 65/255.0, 130/255.0, 1)
+            Button:
+                text: '不限'
+                font_size: sp(12)
+                background_color: (175/255.0, 33/255.0, 37/255.0, 0.92) if root.canteen_filter == '' else (0.42, 0.50, 0.62, 0.72)
+                on_press: root.set_canteen_filter('')
+            Button:
+                text: '海棠'
+                font_size: sp(12)
+                background_color: (175/255.0, 33/255.0, 37/255.0, 0.92) if root.canteen_filter == '海棠餐厅' else (0.42, 0.50, 0.62, 0.72)
+                on_press: root.set_canteen_filter('海棠餐厅')
+            Button:
+                text: '竹园'
+                font_size: sp(12)
+                background_color: (175/255.0, 33/255.0, 37/255.0, 0.92) if root.canteen_filter == '竹园餐厅' else (0.42, 0.50, 0.62, 0.72)
+                on_press: root.set_canteen_filter('竹园餐厅')
+            Button:
+                text: '丁香'
+                font_size: sp(12)
+                background_color: (175/255.0, 33/255.0, 37/255.0, 0.92) if root.canteen_filter == '丁香餐厅' else (0.42, 0.50, 0.62, 0.72)
+                on_press: root.set_canteen_filter('丁香餐厅')
 
         # ===== 便签 + 健康小贴士（图 2 背景）=====
         BoxLayout:

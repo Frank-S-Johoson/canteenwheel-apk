@@ -26,7 +26,7 @@ class Storage:
         self.path = os.path.join(data_dir, STATE_FILE)
 
     # ---------- 写 ----------
-    def save(self, canteens, mode="random", background=""):
+    def save(self, canteens, mode="random", background="", canteen_filter=""):
         """
         把当前窗口树中"会变化的部分"以及全局设置写入磁盘。
         只保存必要字段，避免冗余，方便课程报告说明数据结构。
@@ -44,6 +44,7 @@ class Storage:
             "version": 1,
             "mode": mode,
             "background": background,
+            "canteen_filter": canteen_filter,
             "windows": windows_state,
         }
         with open(self.path, "w", encoding="utf-8") as fp:
@@ -57,12 +58,12 @@ class Storage:
         若文件不存在（首次启动）则保持 data_source 的初始占位状态。
         """
         if not os.path.exists(self.path):
-            return {"mode": "random", "background": ""}
+            return {"mode": "random", "background": "", "canteen_filter": ""}
         try:
             with open(self.path, "r", encoding="utf-8") as fp:
                 payload = json.load(fp)
         except (json.JSONDecodeError, OSError):
-            return {"mode": "random", "background": ""}
+            return {"mode": "random", "background": "", "canteen_filter": ""}
 
         windows_state = payload.get("windows", {})
         for c in canteens:
@@ -78,4 +79,5 @@ class Storage:
         return {
             "mode": payload.get("mode", "random"),
             "background": payload.get("background", ""),
+            "canteen_filter": payload.get("canteen_filter", ""),
         }

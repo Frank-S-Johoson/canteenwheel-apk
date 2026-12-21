@@ -67,6 +67,7 @@ class MainScreen(FloatLayout):
     status = StringProperty("准备就绪 · 点击抽取按钮开始")
     mode_label = StringProperty(MODE_LABELS[MODE_RANDOM])
     result_text = StringProperty("？")
+    canteen_filter = StringProperty("")
     dish_names = ListProperty([])
     favorite_windows = ListProperty([])
     tip_text = StringProperty("")
@@ -83,6 +84,8 @@ class MainScreen(FloatLayout):
 
         state = self.storage.load(self.canteens)
         self.drawer.set_mode(state.get("mode", MODE_RANDOM))
+        self.drawer.set_canteen_filter(state.get("canteen_filter", ""))
+        self.canteen_filter = self.drawer.canteen_filter
         self._apply_mode_label()
 
         # 定死的三处默认贴图：主页壁纸(图1)、小贴士(图2)、侧边栏(图3)
@@ -108,7 +111,8 @@ class MainScreen(FloatLayout):
     def do_draw(self):
         window, path = self.drawer.draw_with_path()
         if window is None:
-            self.status = "收藏精选模式下暂无收藏窗口，请先收藏一些窗口或切换模式"
+            scope = self.drawer.canteen_filter or "全部食堂"
+            self.status = f"{scope}范围内暂无可抽取窗口，请切换食堂范围或抽取模式"
             return
         self.status = "抽取中…"
         self.result_text = "？"
@@ -142,6 +146,16 @@ class MainScreen(FloatLayout):
     def _apply_mode_label(self):
         self.mode_label = MODE_LABELS.get(self.drawer.mode, MODE_LABELS[MODE_RANDOM])
 
+    # ------------------------------------------------------------------
+    # 食堂范围限定（不限制 / 三选一）
+    # ------------------------------------------------------------------
+    def set_canteen_filter(self, name):
+        self.drawer.set_canteen_filter(name)
+        self.canteen_filter = self.drawer.canteen_filter
+        label = self.canteen_filter or "全部食堂"
+        self.status = f"抽取范围：{label}（{self.mode_label}）"
+        self.save_state()
+
     def toggle_favorite_window(self):
         w = self.current_window
         if w is None:
@@ -156,7 +170,7 @@ class MainScreen(FloatLayout):
         """已收藏窗口的独立编辑入口。"""
         editor = FavoriteEditor(self, on_close=self._close_favorites)
         self._fav_popup = Popup(
-            title="收藏窗口 · 备注编辑", content=editor,
+            title="收藏窗口 · 查看 / 编辑 / 删除", content=editor,
             size_hint=(0.92, 0.82),
         )
         self._fav_popup.open()
@@ -204,11 +218,14 @@ class MainScreen(FloatLayout):
     # 保存 / 小贴士
     # ------------------------------------------------------------------
     def save_state(self):
-        self.storage.save(self.canteens, self.drawer.mode, "")
+        self.storage.save(self.canteens, self.drawer.mode, "",
+                          self.drawer.canteen_filter)
 
     def load_state(self):
         state = self.storage.load(self.canteens)
         self.drawer.set_mode(state.get("mode", MODE_RANDOM))
+        self.drawer.set_canteen_filter(state.get("canteen_filter", ""))
+        self.canteen_filter = self.drawer.canteen_filter
         self._apply_mode_label()
         self._refresh_favorite_list()
         self.status = "已从本地加载状态"
