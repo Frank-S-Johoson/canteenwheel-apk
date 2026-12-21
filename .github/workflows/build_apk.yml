@@ -106,12 +106,14 @@ jobs:
             const fs = require('fs');
             let log = '';
             try { log = fs.readFileSync('buildozer_full.log', 'utf8'); } catch (e) { log = 'no log'; }
-            const lines = log.split('\n');
+            // 去掉 ANSI 颜色码，避免非法字符导致 API 解析失败
+            const clean = log.replace(/\u001b\[[0-9;]*m/g, '');
+            const lines = clean.split('\n');
             const errors = lines.filter(l =>
-              /error:|error [0-9]|Error:|ERROR|Failed|failed|Traceback|Command failed|No such file|cannot find|not found|undefined reference|make.*\*\*\*/i.test(l)
-            ).slice(-100).join('\n').slice(0, 30000);
-            const tail = lines.slice(-50).join('\n').slice(0, 12000);
-            const body = '### 错误关键行\n```\n' + errors + '\n```\n\n### 日志尾部\n```\n' + tail + '\n```';
+              /error:|Error:|ERROR:|Traceback|Command failed|No such file|not found/i.test(l)
+            ).slice(-40).join('\n').slice(0, 8000);
+            const tail = lines.slice(-30).join('\n').slice(0, 4000);
+            const body = '```\n' + errors + '\n----TAIL----\n' + tail + '\n```';
             await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
