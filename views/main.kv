@@ -109,6 +109,8 @@
                         background_down: ''
                         background_color: (0, 0, 0, 0)
                         color: (1, 1, 1, 1)
+                        disabled: root.drawing
+                        opacity: 0.55 if root.drawing else 1
                         canvas.before:
                             # 半透明磨砂红：能透出背后的壁纸，按下时略微加深
                             Color:

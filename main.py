@@ -11,7 +11,8 @@ from kivy.clock import Clock
 from kivy.core.text import LabelBase
 from kivy.factory import Factory
 from kivy.lang import Builder
-from kivy.properties import StringProperty, ListProperty, ObjectProperty
+from kivy.properties import (StringProperty, ListProperty, ObjectProperty,
+                             BooleanProperty)
 from kivy.resources import resource_add_path
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.popup import Popup
@@ -68,6 +69,7 @@ class MainScreen(FloatLayout):
     mode_label = StringProperty(MODE_LABELS[MODE_RANDOM])
     result_text = StringProperty("？")
     fav_button_text = StringProperty("收藏/取消当前窗口")
+    drawing = BooleanProperty(False)   # 抽取期间锁住按钮，防止高频点击重入
     canteen_filter = StringProperty("")
     dish_names = ListProperty([])
     favorite_windows = ListProperty([])
@@ -100,6 +102,7 @@ class MainScreen(FloatLayout):
         self._tip_index = 0
         self._tip_timer = None
         self._fav_popup = None
+        self._draw_timeout = None
 
         self._refresh_favorite_list()
         self._update_fav_button_text()
@@ -111,18 +114,48 @@ class MainScreen(FloatLayout):
     # 抽取
     # ------------------------------------------------------------------
     def do_draw(self):
+        # 高频点击防护：动画未结束前直接忽略后续点击
+        if self.drawing or self.ids.tarot_stage._animating:
+            self.status = "抽取进行中，请稍候…"
+            return
         window, path = self.drawer.draw_with_path()
         if window is None:
             scope = self.drawer.canteen_filter or "全部食堂"
             self.status = f"{scope}范围内暂无可抽取窗口，请切换食堂范围或抽取模式"
             return
+        self.drawing = True
         self.status = "抽取中…"
         self.result_text = "？"
-        self.ids.tarot_stage.play_draw(
+        started = self.ids.tarot_stage.play_draw(
             window, path, on_complete=lambda: self._on_draw_done(window)
         )
+        if not started:
+            self.drawing = False
+            self.status = "抽取进行中，请稍候…"
+            return
+        # 兜底：动画异常没有回调时强制解锁，避免按钮永久失效
+        self._cancel_draw_timeout()
+        self._draw_timeout = Clock.schedule_once(
+            lambda dt: self._force_unlock(), 4.0
+        )
+
+    def _cancel_draw_timeout(self):
+        if self._draw_timeout is not None:
+            try:
+                self._draw_timeout.cancel()
+            except Exception:
+                pass
+            self._draw_timeout = None
+
+    def _force_unlock(self):
+        self._draw_timeout = None
+        if self.drawing:
+            self.drawing = False
+            self.status = "抽取已重置，可再次抽取"
 
     def _on_draw_done(self, window):
+        self.drawing = False
+        self._cancel_draw_timeout()
         self.current_window = window
         self.result_text = window.label()
         self._update_fav_button_text()
