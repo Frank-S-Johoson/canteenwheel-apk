@@ -21,9 +21,11 @@ import uuid
 
 from kivy.app import App
 from kivy.clock import Clock
+from kivy.core.text import LabelBase
 from kivy.factory import Factory
 from kivy.lang import Builder
 from kivy.properties import StringProperty, ListProperty, ObjectProperty
+from kivy.resources import resource_add_path
 from kivy.uix.boxlayout import BoxLayout
 
 from core.data_source import build_canteens, all_windows
@@ -34,6 +36,27 @@ from core.models import Dish
 from widgets.tarot_card import TarotStage
 from widgets.glass_panel import GlassPanel
 from widgets.note_pad import NotePad
+
+
+def _register_cjk_font():
+    """注册随包中文字体，避免安卓默认 Roboto 不含汉字导致中文显示成方框。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    font_dir = os.path.join(here, "assets", "fonts")
+    resource_add_path(font_dir)
+    font_file = "NotoSansCJKsc-Regular.otf"
+    if not os.path.exists(os.path.join(font_dir, font_file)):
+        # 桌面预览未放字体时保持 Kivy 默认行为；APK 构建期会自动下载该字体
+        return
+    LabelBase.register(
+        name="Roboto",
+        fn_regular=font_file,
+        fn_bold=font_file,
+        fn_italic=font_file,
+        fn_bolditalic=font_file,
+    )
+
+
+_register_cjk_font()
 
 # 把自定义控件注册进 Kivy Factory，KV 文件中才能直接用这些标签
 Factory.register("TarotStage", cls=TarotStage)

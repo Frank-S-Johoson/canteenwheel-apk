@@ -31,7 +31,7 @@ class NotePad(BoxLayout):
         self.bind(pos=self._update, size=self._update)
 
         self.title = Label(
-            text="📝 便签备忘", size_hint=(1, 0.18),
+            text="便签备忘", size_hint=(1, 0.18),
             font_size=sp(15), bold=True, color=(0.4, 0.3, 0.05, 1),
         )
         self.text = TextInput(

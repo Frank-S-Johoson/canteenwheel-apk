@@ -85,7 +85,7 @@ cd CanteenWheel
 buildozer -v android debug
 
 # ⑥ 产物在 bin/ 目录，安装到手机
-#    bin/canteenwheel-1.0.0-arm64-v8a-debug.apk
+#    bin/canteenwheel-1.0.1-arm64-v8a-debug.apk
 adb install bin/*.apk
 ```
 
@@ -125,7 +125,7 @@ CanteenWheel/
 │   └── note_pad.py          # 便签
 ├── views/
 │   └── main.kv              # 主界面布局
-└── assets/                  # 字体/图片资源（可选，留空则默认兜底）
+└── assets/fonts/            # 云端构建自动下载 Noto Sans CJK SC（解决安卓中文乱码）
 ```
 
 **数据说明（按最新需求，已定稿）**：
@@ -147,7 +147,7 @@ CanteenWheel/
 |---|-----------|----------|------|
 | 1 | 食堂名称 | 海棠/竹园/丁香餐厅 | 需求给定，如需改名可自行修改 `CANTEEN_NAMES` |
 | 2 | 扑克牌艺术字体 | 系统默认 | 如需卡牌风数字字体，把 .ttf 放入 assets/ 并填 `card_font` |
-| 3 | 中文风格字体 | 系统默认 | 如需风格化汉字，把 .ttf 放入 assets/ 并填 `cn_font` |
+| 3 | 中文风格字体 | 已内置 Noto Sans CJK SC | 构建期自动下载并全局注册；如需换字体，替换 `assets/fonts/NotoSansCJKsc-Regular.otf` |
 | 4 | 默认主页背景图 | 纯色兜底 | 可选放一张 default_bg.jpg；程序内也可随时从相册换 |
 | 5 | 小贴士词库 | 通用健康常识（自动生成 99 条） | 如需校医院/食堂定制语料，改 core/tips.py 词库 |
 
