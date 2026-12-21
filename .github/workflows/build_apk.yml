@@ -1,0 +1,38 @@
+# GitHub Actions —— 云端自动打包 Android APK
+# 使用方法：把本项目整个 CanteenWheel 目录上传到 GitHub 仓库后，
+#          进入 Actions 标签页手动触发（workflow_dispatch），或在 main/master 分支 push 自动触发。
+# 构建完成后：进入本次运行页面 → Artifacts → 下载 canteenwheel-apk（zip），
+#            解压得到 .apk，传到手机安装即可（需允许安装未知来源应用）。
+
+name: Build Android APK
+
+on:
+  workflow_dispatch:          # 允许在 Actions 页面点按钮手动触发
+  push:
+    branches: [main, master]  # 推送代码到主分支自动触发
+
+jobs:
+  build-android:
+    name: Build for Android
+    runs-on: ubuntu-latest
+
+    steps:
+      # ① 拉取仓库代码
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ② 用官方 Buildozer Docker 镜像构建 APK（无需本地装 Linux/SDK/NDK）
+      - name: Build APK with Buildozer
+        id: buildozer
+        uses: ArtemSBulgakov/buildozer-action@v1
+        with:
+          command: buildozer android debug
+          buildozer_version: stable
+
+      # ③ 把生成的 APK 作为构建产物上传，供网页下载
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: canteenwheel-apk
+          path: ${{ steps.buildozer.outputs.filename }}
+          if-no-files-found: error

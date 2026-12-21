@@ -1,0 +1,2 @@
+# 桌面预览依赖（安卓打包时用 buildozer.spec 的 requirements，不读本文件）
+kivy>=2.2.0
