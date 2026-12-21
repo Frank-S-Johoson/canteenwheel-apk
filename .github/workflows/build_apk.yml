@@ -89,6 +89,32 @@ jobs:
             -o assets/fonts/NotoSansCJKsc-Regular.otf
           ls -lh assets/fonts/
 
+      # ④d 生成默认主页背景贴图（纯 Python 写 PNG，无需额外依赖）
+      - name: Generate default background image
+        run: |
+          mkdir -p assets
+          python - <<'PY'
+          import struct, zlib
+          W, H = 720, 1280
+          rows = []
+          for y in range(H):
+              t = y / (H - 1)
+              r = int(238 - 12 * t)
+              g = int(241 - 7 * t)
+              b = int(245 - t)
+              rows.append(bytes([0]) + bytes([r, g, b]) * W)
+          raw = b''.join(rows)
+          def chunk(tag, data):
+              return (struct.pack('>I', len(data)) + tag + data +
+                      struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff))
+          png = (b'\x89PNG\r\n\x1a\n' +
+                 chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 2, 0, 0, 0)) +
+                 chunk(b'IDAT', zlib.compress(raw, 9)) +
+                 chunk(b'IEND', b''))
+          open('assets/default_bg.png', 'wb').write(png)
+          PY
+          ls -lh assets/default_bg.png
+
       # ⑤ 缓存 SDK/NDK（加速二次构建）
       - name: Cache Buildozer global dir
         uses: actions/cache@v4
@@ -161,13 +187,17 @@ jobs:
       - name: Publish APK to Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: 食堂吃什么·塔罗转盘 v1.0.1（安卓 APK）
+          tag_name: v1.0.2
+          name: 食堂吃什么·塔罗转盘 v1.0.2（安卓 APK）
           body: |
             ## 食堂吃什么 · 塔罗转盘（人工智能导论大作业）
-            西电红蓝主题 · iOS 毛玻璃仿真 · 塔罗牌团展动画 · 完全离线
+            西电红蓝主题 · iOS 毛玻璃仿真 · 三张牌背翻面动画 · 完全离线
 
-            v1.0.1 修复：内置 Noto Sans CJK 中文字体，解决安卓端中文显示为方框的问题。
+            v1.0.2：
+            - 修复布局：背景图不再挤占页面，默认背景贴图已内置
+            - 卡牌增加纸面实体，信息分区不再重叠，移除转轴图形
+            - 三张牌背悬空聚拢动画，其中一张翻面
+            - 收藏窗口独立编辑入口；换背景直接申请相册权限
 
             ### 安装
             下载下方 `.apk` 传到安卓手机，允许「安装未知来源应用」后安装。
