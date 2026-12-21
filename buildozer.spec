@@ -22,6 +22,11 @@ version = 1.0.0
 # 若强行把 android 列为 requirement 会导致依赖图解析失败（构建在 debug 阶段退出）。
 requirements = python3,kivy
 
+# 固定 python-for-android 稳定版：最新版默认 Python 3.14，其 venv 内置 pip
+# 与 p4a 的构建脚本不兼容（capture_logging 导入失败）。v2024.01.21 使用
+# Python 3.11.5 + Kivy 2.3.0，是久经考验的组合。
+p4a.branch = v2024.01.21
+
 # 入口文件
 source.main = main.py
 
